@@ -40,4 +40,4 @@
 - [x] **Capa 2 (Físicas):** Tecla `R` lanza bola de prueba; bota en suelo, rebota en cristal (predecible) y reja (irregular) sin atravesar mallas.
 - [x] **Capa 3 (Jugador):** `WASD` mueve al jugador sin salir de su campo (`Z > 0`); clic ratón golpea la bola hacia la retícula en pista rival.
 - [x] **Capa 4 (IA):** La IA intercepta bolas en `Z < 0` y las devuelve al campo humano permitiendo peloteo continuo.
-- [ ] **Capa 5 (Partido):** Saque funcional, detección de doble bote/red y marcador actualizándose en pantalla.
+- [x] **Capa 5 (Partido):** Saque funcional, detección de doble bote/red y marcador actualizándose en pantalla.

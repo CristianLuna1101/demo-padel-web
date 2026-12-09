@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { COURT, COLORS } from '../config/constants.js';
 
+const GROUND_COLOR = 0x1f2a24;
+
 export class CourtBuilder {
   build(scene) {
     const court = new THREE.Group();
@@ -22,6 +24,14 @@ export class CourtBuilder {
   }
 
   #buildFloor(group) {
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(60, 60),
+      new THREE.MeshStandardMaterial({ color: GROUND_COLOR, roughness: 1, metalness: 0 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = -0.02;
+    group.add(ground);
+
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(COURT.WIDTH, COURT.LENGTH),
       new THREE.MeshStandardMaterial({ color: COLORS.FLOOR, roughness: 0.9, metalness: 0 })

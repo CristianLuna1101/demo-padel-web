@@ -7,6 +7,16 @@
   <style>
     html, body { margin: 0; padding: 0; overflow: hidden; width: 100%; height: 100%; background: #0d1117; }
     canvas { display: block; }
+    #hud { position: fixed; inset: 0; pointer-events: none; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; color: #fff; user-select: none; }
+    #score { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 18px; align-items: center; padding: 8px 18px; background: rgba(13, 17, 23, 0.72); border-radius: 10px; font-size: 15px; letter-spacing: 0.02em; }
+    #score .side { display: flex; gap: 10px; align-items: baseline; }
+    #score .games { font-size: 13px; opacity: 0.7; }
+    #score .points { font-size: 22px; font-weight: 700; min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
+    #score .player { color: #ff6b75; }
+    #score .ai { color: #6ea0ff; }
+    #banner { position: absolute; top: 22%; left: 50%; transform: translateX(-50%); padding: 10px 22px; background: rgba(13, 17, 23, 0.7); border-radius: 10px; font-size: 22px; font-weight: 600; white-space: nowrap; transition: opacity 0.2s; }
+    #banner:empty { opacity: 0; }
+    #controls { position: absolute; left: 14px; bottom: 12px; font-size: 12px; opacity: 0.6; }
   </style>
   <script type="importmap">
     {
@@ -18,6 +28,15 @@
   </script>
 </head>
 <body>
+  <div id="hud">
+    <div id="score">
+      <div class="side player"><span>Jugador</span><span class="games">J <span id="games-player">0</span></span><span class="points" id="points-player">0</span></div>
+      <span>—</span>
+      <div class="side ai"><span class="points" id="points-ai">0</span><span class="games">J <span id="games-ai">0</span></span><span>IA</span></div>
+    </div>
+    <div id="banner"></div>
+    <div id="controls">WASD: Mover | Ratón: Apuntar | Clic Izq: Golpe | Clic Der: Globo | C: Cámara</div>
+  </div>
   <script type="module" src="./src/main.js"></script>
 </body>
 </html>

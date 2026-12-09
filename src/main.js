@@ -7,6 +7,7 @@ import { createBallState, stepBall } from './physics/PhysicsEngine.js';
 import { PlayerMesh } from './scene/PlayerMesh.js';
 import { Player, SWING_TIME } from './entities/Player.js';
 import { AIController } from './entities/AIController.js';
+import { MatchManager } from './game/MatchManager.js';
 
 const CAMERA_POS = { x: 0, y: 5.5, z: 14.5 };
 const CAMERA_TARGET = { x: 0, y: 0.8, z: -1 };
@@ -53,6 +54,38 @@ const player = new Player();
 const playerMesh = new PlayerMesh(scene, COLORS.PLAYER);
 const ai = new AIController();
 const aiMesh = new PlayerMesh(scene, 0x2563eb, false);
+const match = new MatchManager();
+match.prepareServe(ball, player, ai);
+
+const hud = {
+  gamesPlayer: document.getElementById('games-player'),
+  pointsPlayer: document.getElementById('points-player'),
+  gamesAi: document.getElementById('games-ai'),
+  pointsAi: document.getElementById('points-ai'),
+  banner: document.getElementById('banner'),
+};
+const hudCache = {};
+
+function setHud(key, value) {
+  if (hudCache[key] === value) return;
+  hudCache[key] = value;
+  hud[key].textContent = value;
+}
+
+function updateHud() {
+  setHud('gamesPlayer', String(match.games.player));
+  setHud('gamesAi', String(match.games.ai));
+  setHud('pointsPlayer', match.pointLabel('player'));
+  setHud('pointsAi', match.pointLabel('ai'));
+  setHud('banner', match.bannerText);
+}
+
+function tryPlayerServe() {
+  if (!match.isServing || match.server !== 'player') return false;
+  if (match.state === 'SERVE_WAIT') match.startServe(ball);
+  else if (match.serveReady) match.serveHit(ball, player, ai, aim);
+  return true;
+}
 
 const rand = (min, max) => min + Math.random() * (max - min);
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
@@ -91,10 +124,11 @@ function readMovement() {
 }
 
 window.addEventListener('keydown', (e) => {
-  if (MOVE_KEYS[e.code]) e.preventDefault();
+  if (MOVE_KEYS[e.code] || e.code === 'Space') e.preventDefault();
   keys.add(e.code);
   if (e.repeat) return;
   if (e.code === 'KeyR') launchTestBall();
+  if (e.code === 'Space') tryPlayerServe();
   if (e.code === 'KeyC') toggleOrbit();
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
@@ -118,6 +152,7 @@ const BUTTON_SHOT = { 0: 'flat', 2: 'lob' };
 
 renderer.domElement.addEventListener('mousedown', (e) => {
   if (orbitMode || !BUTTON_SHOT[e.button] || input.isCharging) return;
+  if (e.button === 0 && tryPlayerServe()) return;
   input.hitType = BUTTON_SHOT[e.button];
   input.isCharging = true;
 });
@@ -175,11 +210,16 @@ function loop(now) {
   readMovement();
   input.aimX = aim.x;
   input.aimZ = aim.z;
-  player.update(dt, input, ball);
+  const serving = match.isServing;
+  const serveFlight = match.serveInPlay && ball.bounces === 0;
+  if (serveFlight && match.server === 'ai') input.releaseHit = false;
+  const playerHit = !serving && player.update(dt, input, ball);
   input.releaseHit = false;
-  ai.update(dt, ball, player.pos);
+  const aiHit = !serving && !(serveFlight && match.server === 'player') && ai.update(dt, ball, player.pos);
 
-  stepBall(ball, dt);
+  const physEvents = stepBall(ball, dt);
+  match.update(dt, ball, physEvents, playerHit, aiHit, player, ai);
+  updateHud();
   ballMesh.update(ball.pos);
 
   const swingProgress = player.swingTimer > 0 ? 1 - player.swingTimer / SWING_TIME : 0;
