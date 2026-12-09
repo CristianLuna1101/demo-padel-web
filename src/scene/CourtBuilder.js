@@ -1,0 +1,173 @@
+import * as THREE from 'three';
+import { COURT, COLORS } from '../config/constants.js';
+
+export class CourtBuilder {
+  build(scene) {
+    const court = new THREE.Group();
+    court.name = 'court';
+
+    this.#buildFloor(court);
+    this.#buildLines(court);
+    this.#buildNet(court);
+    this.#buildGlass(court);
+    this.#buildFences(court);
+
+    court.traverse((obj) => {
+      obj.updateMatrix();
+      obj.matrixAutoUpdate = false;
+    });
+    scene.add(court);
+    court.updateMatrixWorld(true);
+    return court;
+  }
+
+  #buildFloor(group) {
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(COURT.WIDTH, COURT.LENGTH),
+      new THREE.MeshStandardMaterial({ color: COLORS.FLOOR, roughness: 0.9, metalness: 0 })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    group.add(floor);
+  }
+
+  #buildLines(group) {
+    const mat = new THREE.MeshBasicMaterial({ color: COLORS.LINE });
+    const w = COURT.LINE_WIDTH;
+    const y = COURT.LINE_HEIGHT;
+    const addLine = (sx, sz, x, z) => {
+      const line = new THREE.Mesh(new THREE.PlaneGeometry(sx, sz), mat);
+      line.rotation.x = -Math.PI / 2;
+      line.position.set(x, y, z);
+      group.add(line);
+    };
+
+    for (const s of [-1, 1]) {
+      addLine(COURT.WIDTH, w, 0, s * COURT.SERVICE_LINE_Z);
+      addLine(w, COURT.SERVICE_LINE_Z, 0, s * COURT.SERVICE_LINE_Z / 2);
+    }
+  }
+
+  #buildNet(group) {
+    const { NET, WIDTH, HALF_WIDTH } = COURT;
+    const segX = 40;
+    const segY = 12;
+    const geo = new THREE.PlaneGeometry(WIDTH, 1, segX, segY);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const t = (pos.getY(i) + 0.5);
+      const top = NET.HEIGHT_CENTER + (NET.HEIGHT_POST - NET.HEIGHT_CENTER) * (x / HALF_WIDTH) ** 2;
+      pos.setY(i, t * top);
+    }
+    geo.computeVertexNormals();
+
+    const net = new THREE.Mesh(
+      geo,
+      new THREE.MeshBasicMaterial({ color: COLORS.NET, wireframe: true, transparent: true, opacity: 0.8 })
+    );
+    net.position.z = NET.Z;
+    group.add(net);
+
+    const tapePts = [];
+    for (let i = 0; i <= segX; i++) {
+      const x = -HALF_WIDTH + (WIDTH * i) / segX;
+      const yTop = NET.HEIGHT_CENTER + (NET.HEIGHT_POST - NET.HEIGHT_CENTER) * (x / HALF_WIDTH) ** 2;
+      tapePts.push(new THREE.Vector3(x, yTop - NET.TAPE_HEIGHT / 2, NET.Z));
+    }
+    const tape = new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(tapePts), segX, NET.TAPE_HEIGHT / 2, 4, false),
+      new THREE.MeshStandardMaterial({ color: COLORS.NET_TAPE, roughness: 0.6 })
+    );
+    group.add(tape);
+
+    const postGeo = new THREE.BoxGeometry(NET.POST_SIZE, NET.HEIGHT_POST, NET.POST_SIZE);
+    const postMat = new THREE.MeshStandardMaterial({ color: COLORS.POST, metalness: 0.6, roughness: 0.4 });
+    for (const s of [-1, 1]) {
+      const post = new THREE.Mesh(postGeo, postMat);
+      post.position.set(s * (HALF_WIDTH - NET.POST_SIZE / 2), NET.HEIGHT_POST / 2, NET.Z);
+      group.add(post);
+    }
+  }
+
+  #buildGlass(group) {
+    const { GLASS, WIDTH, HALF_WIDTH, HALF_LENGTH } = COURT;
+    const mat = new THREE.MeshStandardMaterial({
+      color: COLORS.GLASS,
+      transparent: true,
+      opacity: 0.18,
+      roughness: 0.1,
+      metalness: 0,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const edgeMat = new THREE.LineBasicMaterial({ color: COLORS.FRAME });
+
+    const addPanel = (w, h, x, z, rotY) => {
+      const geo = new THREE.BoxGeometry(w, h, GLASS.THICKNESS);
+      const panel = new THREE.Mesh(geo, mat);
+      panel.position.set(x, h / 2, z);
+      panel.rotation.y = rotY;
+      panel.renderOrder = 1;
+      group.add(panel);
+
+      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeMat);
+      edges.position.copy(panel.position);
+      edges.rotation.y = rotY;
+      group.add(edges);
+    };
+
+    for (const sz of [-1, 1]) {
+      addPanel(WIDTH, GLASS.BACK.HEIGHT, 0, sz * HALF_LENGTH, 0);
+      for (const sx of [-1, 1]) {
+        for (const part of [GLASS.SIDE_TALL, GLASS.SIDE_LOW]) {
+          const len = part.Z_MAX - part.Z_MIN;
+          const zc = sz * (part.Z_MIN + len / 2);
+          addPanel(len, part.HEIGHT, sx * HALF_WIDTH, zc, Math.PI / 2);
+        }
+      }
+    }
+  }
+
+  #buildFences(group) {
+    const { FENCE, HALF_WIDTH } = COURT;
+    const len = FENCE.Z_MAX - FENCE.Z_MIN;
+    const meshMat = new THREE.MeshBasicMaterial({
+      color: COLORS.FENCE,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.55,
+    });
+    const meshGeo = new THREE.PlaneGeometry(
+      len,
+      FENCE.HEIGHT,
+      Math.round(len / FENCE.MESH_SIZE),
+      Math.round(FENCE.HEIGHT / FENCE.MESH_SIZE)
+    );
+    const frameMat = new THREE.MeshStandardMaterial({ color: COLORS.FRAME, metalness: 0.7, roughness: 0.4 });
+    const postGeo = new THREE.BoxGeometry(FENCE.FRAME_SIZE, FENCE.HEIGHT, FENCE.FRAME_SIZE);
+    const railGeo = new THREE.BoxGeometry(FENCE.FRAME_SIZE, FENCE.FRAME_SIZE, len);
+
+    for (const sx of [-1, 1]) {
+      const x = sx * HALF_WIDTH;
+      for (const sz of [-1, 1]) {
+        const zc = sz * (FENCE.Z_MIN + len / 2);
+
+        const wire = new THREE.Mesh(meshGeo, meshMat);
+        wire.position.set(x, FENCE.HEIGHT / 2, zc);
+        wire.rotation.y = Math.PI / 2;
+        group.add(wire);
+
+        const rail = new THREE.Mesh(railGeo, frameMat);
+        rail.position.set(x, FENCE.HEIGHT - FENCE.FRAME_SIZE / 2, zc);
+        group.add(rail);
+
+        for (let z = FENCE.Z_MIN; z <= FENCE.Z_MAX; z += 2) {
+          const post = new THREE.Mesh(postGeo, frameMat);
+          post.position.set(x, FENCE.HEIGHT / 2, sz * z);
+          group.add(post);
+        }
+      }
+    }
+  }
+}
