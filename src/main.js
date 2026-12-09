@@ -4,9 +4,13 @@ import { COURT, PHYSICS, COLORS } from './config/constants.js';
 import { CourtBuilder } from './scene/CourtBuilder.js';
 import { BallMesh } from './scene/BallMesh.js';
 import { createBallState, stepBall } from './physics/PhysicsEngine.js';
+import { PlayerMesh } from './scene/PlayerMesh.js';
+import { Player, SWING_TIME } from './entities/Player.js';
 
 const CAMERA_POS = { x: 0, y: 5.5, z: 14.5 };
 const CAMERA_TARGET = { x: 0, y: 0.8, z: -1 };
+const CAMERA_FOLLOW_X = 0.3;
+const AIM_BOUNDS = { X_MIN: -4.8, X_MAX: 4.8, Z_MIN: -9.8, Z_MAX: -0.5 };
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(COLORS.BACKGROUND);
@@ -44,19 +48,82 @@ const ball = createBallState();
 const ballMesh = new BallMesh(scene);
 ballMesh.update(ball.pos);
 
+const player = new Player();
+const playerMesh = new PlayerMesh(scene, COLORS.PLAYER);
+
 const rand = (min, max) => min + Math.random() * (max - min);
+const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 
 function launchTestBall() {
-  Object.assign(ball.pos, { x: 0, y: 1.5, z: 7 });
-  Object.assign(ball.vel, { x: rand(-7, 7), y: rand(2, 6), z: rand(-22, -12) });
+  Object.assign(ball.pos, { x: rand(-3, 3), y: 1.2, z: -7 });
+  Object.assign(ball.vel, { x: rand(-3, 3), y: rand(3.5, 5), z: rand(10, 14) });
   ball.bounces = 0;
   ball.lastHitBy = null;
   ball.active = true;
 }
 
+const keys = new Set();
+const aim = { x: 0, z: -6 };
+const input = { moveX: 0, moveZ: 0, aimX: 0, aimZ: -6, hitType: 'flat', isCharging: false, releaseHit: false };
+let orbitMode = false;
+
+const MOVE_KEYS = {
+  KeyW: [0, -1], ArrowUp: [0, -1],
+  KeyS: [0, 1], ArrowDown: [0, 1],
+  KeyA: [-1, 0], ArrowLeft: [-1, 0],
+  KeyD: [1, 0], ArrowRight: [1, 0],
+};
+
+function readMovement() {
+  input.moveX = 0;
+  input.moveZ = 0;
+  for (const code of keys) {
+    const m = MOVE_KEYS[code];
+    if (!m) continue;
+    input.moveX += m[0];
+    input.moveZ += m[1];
+  }
+  input.moveX = clamp(input.moveX, -1, 1);
+  input.moveZ = clamp(input.moveZ, -1, 1);
+}
+
 window.addEventListener('keydown', (e) => {
+  if (MOVE_KEYS[e.code]) e.preventDefault();
+  keys.add(e.code);
+  if (e.repeat) return;
   if (e.code === 'KeyR') launchTestBall();
+  if (e.code === 'KeyC') toggleOrbit();
 });
+window.addEventListener('keyup', (e) => keys.delete(e.code));
+window.addEventListener('blur', () => keys.clear());
+
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const hitPoint = new THREE.Vector3();
+
+renderer.domElement.addEventListener('mousemove', (e) => {
+  if (orbitMode) return;
+  pointer.set((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
+  raycaster.setFromCamera(pointer, camera);
+  if (!raycaster.ray.intersectPlane(groundPlane, hitPoint)) return;
+  aim.x = clamp(hitPoint.x, AIM_BOUNDS.X_MIN, AIM_BOUNDS.X_MAX);
+  aim.z = clamp(hitPoint.z, AIM_BOUNDS.Z_MIN, AIM_BOUNDS.Z_MAX);
+});
+
+const BUTTON_SHOT = { 0: 'flat', 2: 'lob' };
+
+renderer.domElement.addEventListener('mousedown', (e) => {
+  if (orbitMode || !BUTTON_SHOT[e.button] || input.isCharging) return;
+  input.hitType = BUTTON_SHOT[e.button];
+  input.isCharging = true;
+});
+window.addEventListener('mouseup', (e) => {
+  if (orbitMode || !input.isCharging || BUTTON_SHOT[e.button] !== input.hitType) return;
+  input.isCharging = false;
+  input.releaseHit = true;
+});
+renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(CAMERA_TARGET.x, CAMERA_TARGET.y, CAMERA_TARGET.z);
@@ -64,7 +131,30 @@ controls.enableDamping = true;
 controls.maxPolarAngle = Math.PI / 2 - 0.05;
 controls.minDistance = 3;
 controls.maxDistance = 40;
+controls.enabled = false;
 controls.update();
+
+const camLook = new THREE.Vector3(CAMERA_TARGET.x, CAMERA_TARGET.y, CAMERA_TARGET.z);
+
+function toggleOrbit() {
+  orbitMode = !orbitMode;
+  controls.enabled = orbitMode;
+  input.isCharging = false;
+  if (orbitMode) {
+    controls.target.copy(camLook);
+    controls.update();
+  }
+}
+
+function updateGameCamera(dt) {
+  const targetX = player.pos.x * CAMERA_FOLLOW_X;
+  const t = 1 - Math.exp(-6 * dt);
+  camera.position.x += (targetX - camera.position.x) * t;
+  camera.position.y += (CAMERA_POS.y - camera.position.y) * t;
+  camera.position.z += (CAMERA_POS.z - camera.position.z) * t;
+  camLook.set(camera.position.x, CAMERA_TARGET.y, CAMERA_TARGET.z);
+  camera.lookAt(camLook);
+}
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -78,9 +168,21 @@ function loop(now) {
   requestAnimationFrame(loop);
   const dt = Math.min((now - last) / 1000, PHYSICS.MAX_DT);
   last = now;
+
+  readMovement();
+  input.aimX = aim.x;
+  input.aimZ = aim.z;
+  player.update(dt, input, ball);
+  input.releaseHit = false;
+
   stepBall(ball, dt);
   ballMesh.update(ball.pos);
-  controls.update(dt);
+
+  const swingProgress = player.swingTimer > 0 ? 1 - player.swingTimer / SWING_TIME : 0;
+  playerMesh.update(player.pos, aim, swingProgress, player.charge, player.shotSide);
+
+  if (orbitMode) controls.update(dt);
+  else updateGameCamera(dt);
   renderer.render(scene, camera);
 }
 
