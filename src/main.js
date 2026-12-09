@@ -6,6 +6,7 @@ import { BallMesh } from './scene/BallMesh.js';
 import { createBallState, stepBall } from './physics/PhysicsEngine.js';
 import { PlayerMesh } from './scene/PlayerMesh.js';
 import { Player, SWING_TIME } from './entities/Player.js';
+import { AIController } from './entities/AIController.js';
 
 const CAMERA_POS = { x: 0, y: 5.5, z: 14.5 };
 const CAMERA_TARGET = { x: 0, y: 0.8, z: -1 };
@@ -50,6 +51,8 @@ ballMesh.update(ball.pos);
 
 const player = new Player();
 const playerMesh = new PlayerMesh(scene, COLORS.PLAYER);
+const ai = new AIController();
+const aiMesh = new PlayerMesh(scene, 0x2563eb, false);
 
 const rand = (min, max) => min + Math.random() * (max - min);
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
@@ -58,7 +61,7 @@ function launchTestBall() {
   Object.assign(ball.pos, { x: rand(-3, 3), y: 1.2, z: -7 });
   Object.assign(ball.vel, { x: rand(-3, 3), y: rand(3.5, 5), z: rand(10, 14) });
   ball.bounces = 0;
-  ball.lastHitBy = null;
+  ball.lastHitBy = 'ai';
   ball.active = true;
 }
 
@@ -174,12 +177,14 @@ function loop(now) {
   input.aimZ = aim.z;
   player.update(dt, input, ball);
   input.releaseHit = false;
+  ai.update(dt, ball, player.pos);
 
   stepBall(ball, dt);
   ballMesh.update(ball.pos);
 
   const swingProgress = player.swingTimer > 0 ? 1 - player.swingTimer / SWING_TIME : 0;
   playerMesh.update(player.pos, aim, swingProgress, player.charge, player.shotSide);
+  aiMesh.update(ai.pos, ai.aimPos, ai.swingTimer > 0 ? 1 - ai.swingTimer / SWING_TIME : 0, 0, ai.shotSide);
 
   if (orbitMode) controls.update(dt);
   else updateGameCamera(dt);

@@ -49,7 +49,7 @@ function mesh(geo, mat, x = 0, y = 0, z = 0) {
 }
 
 export class PlayerMesh {
-  constructor(scene, color) {
+  constructor(scene, color, showAimMarker = true) {
     const mat = {
       shirt: new THREE.MeshStandardMaterial({ color, roughness: 0.7 }),
       skin: new THREE.MeshStandardMaterial({ color: SKIN, roughness: 0.8 }),
@@ -101,6 +101,7 @@ export class PlayerMesh {
     const dot = new THREE.Mesh(new THREE.CircleGeometry(0.07, 12), markerMat);
     ring.rotation.x = dot.rotation.x = -Math.PI / 2;
     this.aimMarker.add(ring, dot);
+    this.aimMarker.visible = showAimMarker;
     scene.add(this.aimMarker);
 
     this.prevPos = null;
@@ -224,8 +225,10 @@ export class PlayerMesh {
     const s = Math.sin(this.phase);
 
     this.root.position.set(pos.x, pos.y, pos.z);
-    const yaw = Math.atan2(-(aimPos.x - pos.x), -(aimPos.z - pos.z));
-    this.root.rotation.y = Math.max(-MAX_YAW, Math.min(MAX_YAW, yaw * 0.5));
+    const facing = aimPos.z > pos.z ? Math.PI : 0;
+    let yaw = Math.atan2(-(aimPos.x - pos.x), -(aimPos.z - pos.z)) - facing;
+    yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
+    this.root.rotation.y = facing + Math.max(-MAX_YAW, Math.min(MAX_YAW, yaw * 0.5));
     this.body.position.y = Math.abs(s) * 0.04 * amp;
 
     this.legL.rotation.x = s * 0.7 * amp + 0.08;
