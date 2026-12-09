@@ -1,0 +1,14 @@
+# Dependencias y entornos
+node_modules/
+.env
+.env.*
+
+# Sistema operativo y editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Logs y temporales
+*.log
+dist/
