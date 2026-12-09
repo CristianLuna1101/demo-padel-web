@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { COURT, PHYSICS, COLORS } from './config/constants.js';
 import { CourtBuilder } from './scene/CourtBuilder.js';
+import { BallMesh } from './scene/BallMesh.js';
+import { createBallState, stepBall } from './physics/PhysicsEngine.js';
 
 const CAMERA_POS = { x: 0, y: 5.5, z: 14.5 };
 const CAMERA_TARGET = { x: 0, y: 0.8, z: -1 };
@@ -38,6 +40,24 @@ scene.add(sun.target);
 
 new CourtBuilder().build(scene);
 
+const ball = createBallState();
+const ballMesh = new BallMesh(scene);
+ballMesh.update(ball.pos);
+
+const rand = (min, max) => min + Math.random() * (max - min);
+
+function launchTestBall() {
+  Object.assign(ball.pos, { x: 0, y: 1.5, z: 7 });
+  Object.assign(ball.vel, { x: rand(-7, 7), y: rand(2, 6), z: rand(-22, -12) });
+  ball.bounces = 0;
+  ball.lastHitBy = null;
+  ball.active = true;
+}
+
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'KeyR') launchTestBall();
+});
+
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(CAMERA_TARGET.x, CAMERA_TARGET.y, CAMERA_TARGET.z);
 controls.enableDamping = true;
@@ -58,6 +78,8 @@ function loop(now) {
   requestAnimationFrame(loop);
   const dt = Math.min((now - last) / 1000, PHYSICS.MAX_DT);
   last = now;
+  stepBall(ball, dt);
+  ballMesh.update(ball.pos);
   controls.update(dt);
   renderer.render(scene, camera);
 }

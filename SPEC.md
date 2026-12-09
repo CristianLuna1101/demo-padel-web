@@ -36,8 +36,8 @@
 - `src/main.js`: Loop principal, raycasting ratón en `Y=0` (`Z < 0`), cámara trasera (`pos: {x: 0, y: 5.5, z: 14.5}`, `lookAt: {x: 0, y: 0.8, z: -1}`) con seguimiento `lerp` en `X` (30%) y toggle tecla `C` a `OrbitControls`.
 
 ## 6. Progreso & Criterios de Aceptación
-- [ ] **Capa 1 (Escenario):** Pista 3D completa visible, sin errores en consola, cámara orbitando fluida a >= 60 FPS.
-- [ ] **Capa 2 (Físicas):** Tecla `R` lanza bola de prueba; bota en suelo, rebota en cristal (predecible) y reja (irregular) sin atravesar mallas.
+- [x] **Capa 1 (Escenario):** Pista 3D completa visible, sin errores en consola, cámara orbitando fluida a >= 60 FPS.
+- [x] **Capa 2 (Físicas):** Tecla `R` lanza bola de prueba; bota en suelo, rebota en cristal (predecible) y reja (irregular) sin atravesar mallas.
 - [ ] **Capa 3 (Jugador):** `WASD` mueve al jugador sin salir de su campo (`Z > 0`); clic ratón golpea la bola hacia la retícula en pista rival.
 - [ ] **Capa 4 (IA):** La IA intercepta bolas en `Z < 0` y las devuelve al campo humano permitiendo peloteo continuo.
 - [ ] **Capa 5 (Partido):** Saque funcional, detección de doble bote/red y marcador actualizándose en pantalla.
