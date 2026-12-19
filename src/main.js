@@ -18,6 +18,7 @@ const CAMERA_FOLLOW_X = 0.3;
 const AIM_BOUNDS = { X_MIN: -4.8, X_MAX: 4.8, Z_MIN: -9.8, Z_MAX: -0.5 };
 const ASSIST_REFRESH = 0.05;
 const SHOT_LABEL_TIME = 1.2;
+const MATCH_OVER_DELAY = 2.2;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(COLORS.BACKGROUND);
@@ -35,8 +36,9 @@ document.body.appendChild(renderer.domElement);
 
 scene.add(new THREE.AmbientLight(0xffffff, 0.6));
 
+const SUN_POS = { x: 6, y: 14, z: 8 };
 const sun = new THREE.DirectionalLight(0xffffff, 2.2);
-sun.position.set(6, 14, 8);
+sun.position.set(SUN_POS.x, SUN_POS.y, SUN_POS.z);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
 const sc = sun.shadow.camera;
@@ -55,11 +57,11 @@ const ball = createBallState();
 const ballMesh = new BallMesh(scene);
 ballMesh.update(ball.pos);
 
-const player = new Player();
+let player = new Player();
 const playerMesh = new PlayerMesh(scene, COLORS.PLAYER);
-const ai = new AIController();
+let ai = new AIController();
 const aiMesh = new PlayerMesh(scene, 0x2563eb, false);
-const match = new MatchManager();
+let match = new MatchManager();
 const shotMarker = new ShotMarker(scene);
 const NO_PREDICTION = { bounce: null, wall: null };
 let assistTimer = 0;
@@ -67,6 +69,11 @@ let prediction = NO_PREDICTION;
 match.prepareServe(ball, player, ai);
 
 const hud = {
+  setsPlayer: document.getElementById('sets-player'),
+  setsAi: document.getElementById('sets-ai'),
+  servePlayer: document.getElementById('serve-player'),
+  serveAi: document.getElementById('serve-ai'),
+  scoreTag: document.getElementById('score-tag'),
   gamesPlayer: document.getElementById('games-player'),
   pointsPlayer: document.getElementById('points-player'),
   gamesAi: document.getElementById('games-ai'),
@@ -89,11 +96,26 @@ function setHud(key, value) {
   hud[key].textContent = value;
 }
 
+function scoreTag() {
+  const sc = match.score;
+  if (match.isOver) return 'Final';
+  if (sc.tiebreak) return 'Tie-break';
+  if (sc.isGoldenPoint) return 'Punto de oro';
+  return `Set ${sc.sets.length + 1}${sc.goldenPoint ? '' : ' · Ventaja'}`;
+}
+
 function updateHud() {
-  setHud('gamesPlayer', String(match.games.player));
-  setHud('gamesAi', String(match.games.ai));
-  setHud('pointsPlayer', match.pointLabel('player'));
-  setHud('pointsAi', match.pointLabel('ai'));
+  const sets = match.score.sets;
+  setHud('setsPlayer', sets.map((s) => s.player).join(' '));
+  setHud('setsAi', sets.map((s) => s.ai).join(' '));
+  setHud('servePlayer', !match.isOver && match.server === 'player' ? '●' : '');
+  setHud('serveAi', !match.isOver && match.server === 'ai' ? '●' : '');
+  setHud('scoreTag', scoreTag());
+  const live = !match.isOver;
+  setHud('gamesPlayer', live ? String(match.games.player) : '');
+  setHud('gamesAi', live ? String(match.games.ai) : '');
+  setHud('pointsPlayer', live ? match.pointLabel('player') : '');
+  setHud('pointsAi', live ? match.pointLabel('ai') : '');
   setHud('banner', match.bannerText);
   setHud('difficulty', `IA: ${DIFFICULTY[ai.level].label}`);
   setHud('shot', shotLabelTimer > 0 ? shotLabel : '');
@@ -111,7 +133,7 @@ function announceShot(who, type) {
 }
 
 function tryPlayerServe() {
-  if (!match.isServing || match.server !== 'player') return false;
+  if (appState !== 'playing' || !match.isServing || match.server !== 'player') return false;
   if (match.state === 'SERVE_WAIT') match.startServe(ball);
   else if (match.serveReady) match.serveHit(ball, player, ai, aim);
   return true;
@@ -159,12 +181,15 @@ window.addEventListener('keydown', (e) => {
   if (MOVE_KEYS[e.code] || e.code === 'Space') e.preventDefault();
   keys.add(e.code);
   if (e.repeat) return;
+  if (e.code === 'Escape' || e.code === 'KeyP') return togglePause();
+  if (e.code === 'Enter' && appState === 'menu') return startMatch();
+  const level = DIFFICULTY_KEYS[DIGIT_KEYS.indexOf(e.code) % 3];
+  if (level) setDifficulty(level);
+  if (appState !== 'playing') return;
   if (e.code === 'KeyR') launchTestBall();
   if (e.code === 'Space') tryPlayerServe();
   if (e.code === 'KeyC') toggleOrbit();
   if (e.code === 'KeyH') shotMarker.enabled = !shotMarker.enabled;
-  const level = DIFFICULTY_KEYS[DIGIT_KEYS.indexOf(e.code) % 3];
-  if (level) ai.setDifficulty(level);
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
 window.addEventListener('blur', () => keys.clear());
@@ -192,7 +217,7 @@ function shotRequest(e) {
 }
 
 renderer.domElement.addEventListener('mousedown', (e) => {
-  if (orbitMode || !BUTTON_SHOT[e.button] || input.isCharging) return;
+  if (appState !== 'playing' || orbitMode || !BUTTON_SHOT[e.button] || input.isCharging) return;
   if (e.button === 0 && tryPlayerServe()) return;
   input.hitType = shotRequest(e);
   input.isCharging = true;
@@ -236,6 +261,93 @@ function updateGameCamera(dt) {
   camera.lookAt(camLook);
 }
 
+const screens = {
+  menu: document.getElementById('menu'),
+  paused: document.getElementById('pause'),
+  over: document.getElementById('over'),
+};
+const options = { level: 'medium', goldenPoint: true };
+const levelButtons = document.querySelectorAll('[data-level]');
+const goldenButtons = document.querySelectorAll('[data-golden]');
+let appState = 'menu';
+
+function setAppState(next) {
+  appState = next;
+  document.activeElement?.blur();
+  for (const [name, el] of Object.entries(screens)) el.hidden = name !== next;
+  document.getElementById('hud').classList.toggle('in-menu', next === 'menu');
+  keys.clear();
+  input.isCharging = false;
+  input.releaseHit = false;
+  player.charge = 0;
+  if (orbitMode && next !== 'playing') toggleOrbit();
+}
+
+function setDifficulty(level) {
+  options.level = level;
+  ai.setDifficulty(level);
+  for (const b of levelButtons) b.classList.toggle('selected', b.dataset.level === level);
+}
+
+function setGoldenPoint(on) {
+  options.goldenPoint = on;
+  for (const b of goldenButtons) b.classList.toggle('selected', (b.dataset.golden === 'on') === on);
+}
+
+function startMatch() {
+  player = new Player();
+  ai = new AIController(options.level);
+  match = new MatchManager({ goldenPoint: options.goldenPoint });
+  match.prepareServe(ball, player, ai);
+  prediction = NO_PREDICTION;
+  shotLabelTimer = 0;
+  setAppState('playing');
+}
+
+function togglePause() {
+  if (appState === 'playing') setAppState('paused');
+  else if (appState === 'paused') setAppState('playing');
+}
+
+function showMatchOver() {
+  const won = match.score.winner === 'player';
+  document.getElementById('over-title').textContent = won ? '¡Has ganado!' : 'Gana la IA';
+  document.getElementById('over-sets').textContent = match.score.setsText();
+  document.getElementById('over-detail').textContent =
+    `Sets ${match.score.setsWon.player}-${match.score.setsWon.ai} · IA ${DIFFICULTY[ai.level].label} · ` +
+    (match.score.goldenPoint ? 'Punto de oro' : 'Ventaja');
+  setAppState('over');
+}
+
+for (const b of levelButtons) b.addEventListener('click', () => setDifficulty(b.dataset.level));
+for (const b of goldenButtons) b.addEventListener('click', () => setGoldenPoint(b.dataset.golden === 'on'));
+const ACTIONS = {
+  start: startMatch,
+  resume: togglePause,
+  restart: startMatch,
+  rematch: startMatch,
+  menu: () => setAppState('menu'),
+};
+for (const b of document.querySelectorAll('[data-action]')) b.addEventListener('click', () => ACTIONS[b.dataset.action]());
+setDifficulty(options.level);
+setGoldenPoint(options.goldenPoint);
+setAppState('menu');
+
+function applyEnds() {
+  const sign = match.endsSwapped ? -1 : 1;
+  sun.position.set(SUN_POS.x * sign, SUN_POS.y, SUN_POS.z * sign);
+}
+
+const MENU_ORBIT_SPEED = 0.08;
+let menuAngle = 0;
+
+function updateMenuCamera(dt) {
+  menuAngle += dt * MENU_ORBIT_SPEED;
+  camera.position.set(Math.sin(menuAngle) * 17, 8, Math.cos(menuAngle) * 17);
+  camLook.set(0, 0.5, 0);
+  camera.lookAt(camLook);
+}
+
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
@@ -248,6 +360,12 @@ function loop(now) {
   requestAnimationFrame(loop);
   const dt = Math.min((now - last) / 1000, PHYSICS.MAX_DT);
   last = now;
+
+  if (appState !== 'playing') {
+    if (appState === 'menu') updateMenuCamera(dt);
+    renderer.render(scene, camera);
+    return;
+  }
 
   readMovement();
   input.aimX = aim.x;
@@ -264,7 +382,9 @@ function loop(now) {
 
   const physEvents = stepBall(ball, dt);
   match.update(dt, ball, physEvents, playerHit, aiHit, player, ai);
+  applyEnds();
   updateHud();
+  if (match.isOver && match.stateTimer >= MATCH_OVER_DELAY) showMatchOver();
   ballMesh.update(ball.pos);
 
   assistTimer -= dt;

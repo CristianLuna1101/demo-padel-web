@@ -9,12 +9,33 @@
     html, body { margin: 0; padding: 0; overflow: hidden; width: 100%; height: 100%; background: #0d1117; }
     canvas { display: block; }
     #hud { position: fixed; inset: 0; pointer-events: none; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; color: #fff; user-select: none; }
-    #score { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 18px; align-items: center; padding: 8px 18px; background: rgba(13, 17, 23, 0.72); border-radius: 10px; font-size: 15px; letter-spacing: 0.02em; }
-    #score .side { display: flex; gap: 10px; align-items: baseline; }
-    #score .games { font-size: 13px; opacity: 0.7; }
-    #score .points { font-size: 22px; font-weight: 700; min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
-    #score .player { color: #ff6b75; }
-    #score .ai { color: #6ea0ff; }
+    #score { position: absolute; top: 14px; left: 14px; padding: 8px 12px 6px; background: rgba(13, 17, 23, 0.78); border-radius: 10px; font-size: 15px; letter-spacing: 0.02em; }
+    #score table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    #score td { padding: 2px 6px; }
+    #score .serve { width: 1ch; color: #ffd166; font-size: 11px; }
+    #score .name { min-width: 64px; font-weight: 600; }
+    #score .sets { opacity: 0.65; word-spacing: 6px; }
+    #score .games { font-weight: 700; text-align: center; min-width: 1.5ch; }
+    #score .points { font-size: 18px; font-weight: 700; min-width: 2.5ch; text-align: center; background: rgba(255, 255, 255, 0.08); border-radius: 4px; }
+    #score .points:empty { display: none; }
+    #score tr.player .name { color: #ff6b75; }
+    #score tr.ai .name { color: #6ea0ff; }
+    #score-tag { margin-top: 4px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.6; text-align: right; }
+    #hud.in-menu > :not(.screen) { display: none; }
+    .screen { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(13, 17, 23, 0.55); pointer-events: auto; }
+    .screen[hidden] { display: none; }
+    .panel { min-width: 320px; padding: 26px 30px; background: rgba(13, 17, 23, 0.92); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 14px; text-align: center; }
+    .panel h1 { margin: 0 0 6px; font-size: 30px; }
+    .panel h2 { margin: 18px 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.1em; opacity: 0.6; font-weight: 600; }
+    .panel p { margin: 6px 0; opacity: 0.8; }
+    .panel .row { display: flex; gap: 8px; justify-content: center; }
+    .panel button { font: inherit; font-size: 15px; color: #fff; padding: 9px 16px; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 8px; cursor: pointer; }
+    .panel button:hover { background: rgba(255, 255, 255, 0.16); }
+    .panel button.selected { background: #2563eb; border-color: #6ea0ff; }
+    .panel button.primary { margin-top: 22px; padding: 11px 34px; font-weight: 700; background: #ff6b75; border-color: #ff6b75; }
+    .panel .stack { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+    .panel .hint { margin-top: 14px; font-size: 12px; opacity: 0.5; }
+    #over-sets { font-size: 26px; font-weight: 700; word-spacing: 10px; font-variant-numeric: tabular-nums; }
     #banner { position: absolute; top: 22%; left: 50%; transform: translateX(-50%); padding: 10px 22px; background: rgba(13, 17, 23, 0.7); border-radius: 10px; font-size: 22px; font-weight: 600; white-space: nowrap; transition: opacity 0.2s; }
     #banner:empty { opacity: 0; }
     #difficulty { position: absolute; top: 14px; right: 14px; padding: 6px 12px; background: rgba(13, 17, 23, 0.72); border-radius: 8px; font-size: 13px; color: #6ea0ff; }
@@ -38,9 +59,11 @@
 <body>
   <div id="hud">
     <div id="score">
-      <div class="side player"><span>Jugador</span><span class="games">J <span id="games-player">0</span></span><span class="points" id="points-player">0</span></div>
-      <span>—</span>
-      <div class="side ai"><span class="points" id="points-ai">0</span><span class="games">J <span id="games-ai">0</span></span><span>IA</span></div>
+      <table>
+        <tr class="player"><td class="serve" id="serve-player"></td><td class="name">Jugador</td><td class="sets" id="sets-player"></td><td class="games" id="games-player">0</td><td class="points" id="points-player">0</td></tr>
+        <tr class="ai"><td class="serve" id="serve-ai"></td><td class="name">IA</td><td class="sets" id="sets-ai"></td><td class="games" id="games-ai">0</td><td class="points" id="points-ai">0</td></tr>
+      </table>
+      <div id="score-tag"></div>
     </div>
     <div id="banner"></div>
     <div id="difficulty"></div>
@@ -50,7 +73,45 @@
       WASD: Mover | Ratón: Apuntar | Mantén clic para cargar potencia<br>
       Clic Izq: Golpe | Bola alta: Bandeja (carga corta) · Remate (carga larga) · x3/x4 (carga máx. junto a la red)<br>
       Clic Der: Globo | Shift + Clic Izq: Dejada | Q + Clic: Contrapared<br>
-      C: Cámara | H: Ayuda de bote/pared | 1/2/3: Dificultad IA
+      C: Cámara | H: Ayuda de bote/pared | 1/2/3: Dificultad IA | Esc/P: Pausa
+    </div>
+    <div class="screen" id="menu">
+      <div class="panel">
+        <h1>Pádel 3D</h1>
+        <p>Partido al mejor de 3 sets contra la IA</p>
+        <h2>Dificultad</h2>
+        <div class="row">
+          <button data-level="easy">Fácil</button><button data-level="medium">Medio</button><button data-level="hard">Difícil</button>
+        </div>
+        <h2>Punto de oro</h2>
+        <div class="row">
+          <button data-golden="on">Sí</button><button data-golden="off">No (ventaja)</button>
+        </div>
+        <button class="primary" data-action="start">Empezar</button>
+        <div class="hint">Enter: empezar · 1/2/3: dificultad</div>
+      </div>
+    </div>
+    <div class="screen" id="pause" hidden>
+      <div class="panel">
+        <h1>Pausa</h1>
+        <div class="stack">
+          <button class="selected" data-action="resume">Reanudar</button>
+          <button data-action="restart">Reiniciar partido</button>
+          <button data-action="menu">Salir al menú</button>
+        </div>
+        <div class="hint">Esc / P: reanudar</div>
+      </div>
+    </div>
+    <div class="screen" id="over" hidden>
+      <div class="panel">
+        <h1 id="over-title"></h1>
+        <div id="over-sets"></div>
+        <p id="over-detail"></p>
+        <div class="stack">
+          <button class="selected" data-action="rematch">Revancha</button>
+          <button data-action="menu">Menú principal</button>
+        </div>
+      </div>
     </div>
   </div>
   <script type="module" src="./src/main.js"></script>

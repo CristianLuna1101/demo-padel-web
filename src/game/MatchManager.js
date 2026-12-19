@@ -1,7 +1,7 @@
 import { COURT, PHYSICS } from '../config/constants.js';
 import { resetContacts } from '../physics/PhysicsEngine.js';
+import { MatchScore } from './Scoring.js';
 
-const POINT_LABELS = ['0', '15', '30', '40'];
 const SERVE_Z = 7.4;
 const SERVE_X = 2.2;
 const RECEIVE_Z = 8.6;
@@ -15,6 +15,7 @@ const SERVE_BOX_X = 4.6;
 const SWING_TIME = 0.25;
 const AI_SERVE_DELAY = 1.0;
 const POINT_OVER_TIME = 1.5;
+const CHANGE_ENDS_TIME = 1.5;
 const NET_CLEARANCE = 0.95 + PHYSICS.BALL_RADIUS;
 const NAMES = { player: 'Jugador', ai: 'IA' };
 
@@ -36,12 +37,11 @@ function launchVelocity(from, target, t) {
 }
 
 export class MatchManager {
-  constructor() {
+  constructor({ goldenPoint = true } = {}) {
+    this.score = new MatchScore({ goldenPoint });
     this.state = 'SERVE_WAIT';
-    this.server = 'player';
-    this.serveSide = 'right';
-    this.points = { player: 0, ai: 0 };
-    this.games = { player: 0, ai: 0 };
+    this.endsSwapped = false;
+    this.pauseTime = POINT_OVER_TIME;
     this.bannerText = '';
     this.stateTimer = 0;
     this.bounceTimer = -1;
@@ -58,12 +58,33 @@ export class MatchManager {
     return this.state === 'SERVE_BOUNCE' && this.hitReady;
   }
 
-  get isGoldenPoint() {
-    return this.points.player === 3 && this.points.ai === 3;
+  get server() {
+    return this.score.server;
+  }
+
+  get serveSide() {
+    return this.score.serveSide;
+  }
+
+  get games() {
+    return this.score.games;
+  }
+
+  get isOver() {
+    return this.state === 'MATCH_OVER';
   }
 
   pointLabel(who) {
-    return POINT_LABELS[this.points[who]];
+    return this.score.pointLabel(who);
+  }
+
+  #serveTag() {
+    const sc = this.score;
+    if (sc.tiebreak) return sc.points.player + sc.points.ai === 0 ? 'Tie-break · ' : '';
+    if (sc.isGoldenPoint) return 'Punto de oro · ';
+    if (sc.isDeuce) return 'Iguales · ';
+    if (sc.advantage) return `Ventaja ${NAMES[sc.advantage]} · `;
+    return '';
   }
 
   #serverX(who) {
@@ -94,8 +115,8 @@ export class MatchManager {
     this.bounceTimer = -1;
     this.hitReady = false;
     this.serveInPlay = false;
-    const golden = this.isGoldenPoint ? 'Punto de oro · ' : '';
-    this.bannerText = golden + (this.server === 'player' ? 'Tu saque (Clic o Espacio)' : 'Saca la IA');
+    this.endsSwapped = this.score.endsSwapped;
+    this.bannerText = this.#serveTag() + (this.server === 'player' ? 'Tu saque (Clic o Espacio)' : 'Saca la IA');
   }
 
   startServe(ball) {
@@ -162,9 +183,10 @@ export class MatchManager {
     }
 
     if (this.state === 'POINT_OVER') {
-      if (this.stateTimer >= POINT_OVER_TIME) this.prepareServe(ball, player, ai);
+      if (this.stateTimer >= this.pauseTime) this.prepareServe(ball, player, ai);
       return;
     }
+    if (this.state === 'MATCH_OVER') return;
 
     const hitter = ball.lastHitBy;
     if (!hitter) return;
@@ -204,24 +226,20 @@ export class MatchManager {
   }
 
   #endPoint(winner, reason) {
-    const loser = rival(winner);
-    let text = `${reason} · Punto ${NAMES[winner]}`;
+    const res = this.score.pointWon(winner);
+    const labels = {
+      point: `Punto ${NAMES[winner]}`,
+      game: `Juego ${NAMES[winner]}`,
+      set: `Set ${NAMES[winner]}`,
+      match: winner === 'player' ? '¡Partido para ti!' : 'Partido para la IA',
+    };
+    let text = `${reason} · ${labels[res.type]}`;
+    if (res.golden) text += ' (punto de oro)';
+    if (res.changeEnds) text += ' · Cambio de lado';
 
-    if (this.points[winner] === 3) {
-      this.games[winner]++;
-      this.points.player = 0;
-      this.points.ai = 0;
-      this.server = rival(this.server);
-      this.serveSide = 'right';
-      text = `${reason} · Juego ${NAMES[winner]}`;
-    } else {
-      this.points[winner]++;
-      this.serveSide = this.serveSide === 'right' ? 'left' : 'right';
-    }
-
-    if (this.points[loser] === 3 && this.points[winner] === 3) text += ' · Punto de oro';
     this.bannerText = text;
-    this.state = 'POINT_OVER';
+    this.state = res.type === 'match' ? 'MATCH_OVER' : 'POINT_OVER';
+    this.pauseTime = POINT_OVER_TIME + (res.changeEnds ? CHANGE_ENDS_TIME : 0);
     this.stateTimer = 0;
     this.serveInPlay = false;
   }
