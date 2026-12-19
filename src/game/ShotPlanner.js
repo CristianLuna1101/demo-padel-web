@@ -22,8 +22,12 @@ export const SHOT = {
   outside: { label: 'Devolución desde fuera', time: [0.5, 3], step: 0.1, depth: [4, 8.5], maxX: 3.8 },
 };
 
+// Golpes fallados: a la red (bola baja y corta) o fuera (larga al fondo o abierta a la reja).
+export const MISS = { NET_Y: [0.15, 0.7], NET_X: 4.5, NET_SPEED: 20, LONG_Z: [10.6, 11.6], WIDE_X: 5.6, LONG_SHARE: 0.6, LOB_TIME: [1.7, 2.0] };
+
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 const lerp = (a, b, t) => a + (b - a) * t;
+const rand = ([min, max]) => min + Math.random() * (max - min);
 
 export function solveFlight(from, target, t) {
   const g = PHYSICS.GRAVITY;
@@ -242,4 +246,19 @@ export function planShot(type, from, aim, power, side) {
   }
   const target = { x: aim.x, y: 0, z: aim.z };
   return { type: 'flat', vel: bySpeed(from, target, lerp(SHOT.flat.speed[0], SHOT.flat.speed[1], p)), spin: null };
+}
+
+// kind 'net' | 'out'. Devuelve { type, vel, spin } de un golpe que acaba en la red o fuera.
+export function planMiss(kind, type, from, aim, power, side) {
+  if (kind === 'net') {
+    // Apunta a un punto de la propia red por debajo de la cinta: siempre se queda en ella.
+    const target = { x: clamp(aim.x, -MISS.NET_X, MISS.NET_X), y: rand(MISS.NET_Y), z: 0 };
+    const dist = Math.hypot(target.x - from.x, target.z - from.z);
+    return { type, vel: solveFlight(from, target, dist / MISS.NET_SPEED).vel, spin: null };
+  }
+  const target = { x: aim.x, y: 0, z: aim.z };
+  if (Math.random() < MISS.LONG_SHARE) target.z = -side * rand(MISS.LONG_Z);
+  else target.x = Math.sign(aim.x || 1) * MISS.WIDE_X;
+  if (type === 'lob') return { type, vel: solveFlight(from, target, rand(MISS.LOB_TIME)).vel, spin: null };
+  return { ...planShot('flat', from, target, power, side), type };
 }

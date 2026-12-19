@@ -1,6 +1,6 @@
-import { PLAYER } from '../config/constants.js';
+import { PLAYER, COURT } from '../config/constants.js';
 import { resetContacts } from '../physics/PhysicsEngine.js';
-import { planShot, planOutsideReturn, resolveShotType } from '../game/ShotPlanner.js';
+import { planShot, planOutsideReturn, planMiss, resolveShotType } from '../game/ShotPlanner.js';
 import { constrainMove, doorMagnet, canReachAcross, isHittableBy } from '../game/CourtBounds.js';
 
 const Z_RANGE = [0.6, 9.6];
@@ -9,6 +9,12 @@ const CHARGE_TIME = 0.7;
 const CHARGE_MOVE_SLOW = 0.8;
 const HIT_WINDOW = 0.14;
 const SCATTER = 1.2;
+// Riesgo de fallo (red o fuera) de cada golpe: base por tipo + mal contacto + exceso de carga + bola baja + apuntar a la línea.
+const MISS_BASE = { flat: 0.02, lob: 0.03, drop: 0.07, bandeja: 0.03, remate: 0.06, kill: 0.12, contrapared: 0.1 };
+const MISS_NET_SHARE = { flat: 0.5, lob: 0.15, drop: 0.8, bandeja: 0.4, remate: 0.5, kill: 0.55, contrapared: 0.6 };
+const RISK = { CONTACT: 0.4, OVERCHARGE_FROM: 0.85, OVERCHARGE: 0.12, LOW_Y: 0.35, LOW: 0.1, LINE_X: 4.2, LINE_Z: 9.2, NET_Z: 1.2, LINE: 0.15, MAX: 0.6 };
+const POWER_SHOTS = new Set(['flat', 'remate', 'kill']);
+const HARD_SHOTS = new Set(['drop', 'remate', 'kill', 'contrapared']);
 export const SWING_TIME = 0.25;
 
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
@@ -24,6 +30,7 @@ export class Player {
     this.pending = null;
     this.lastShot = null;
     this.lastQuality = 1;
+    this.lastMiss = null;
   }
 
   // Calidad del contacto: 1 en la zona dulce de la pala, baja si la bola llega pegada al cuerpo o muy estirado.
@@ -31,6 +38,25 @@ export class Player {
     const h = Math.hypot(dx, dz);
     const off = Math.max(0, Math.abs(h - REACH.SWEET_H) - REACH.SWEET_BAND) / (REACH.H - REACH.SWEET_H - REACH.SWEET_BAND);
     return clamp(1 - 0.45 * off, 0.4, 1);
+  }
+
+  // Probabilidad de fallar el golpe y el motivo principal (para el rótulo).
+  static missRisk(type, quality, charge, ballY, aim) {
+    const parts = {
+      shot: MISS_BASE[type] ?? 0,
+      contact: (1 - quality) * RISK.CONTACT,
+      charge: POWER_SHOTS.has(type) ? (Math.max(0, charge - RISK.OVERCHARGE_FROM) / (1 - RISK.OVERCHARGE_FROM)) * RISK.OVERCHARGE : 0,
+      low: type !== 'lob' && type !== 'contrapared' ? (Math.max(0, RISK.LOW_Y - ballY) / RISK.LOW_Y) * RISK.LOW : 0,
+      line:
+        (Math.max(0, Math.abs(aim.x) - RISK.LINE_X) / (COURT.HALF_WIDTH - RISK.LINE_X) +
+          Math.max(0, -aim.z - RISK.LINE_Z) / (COURT.HALF_LENGTH - RISK.LINE_Z) +
+          (type === 'drop' ? Math.max(0, RISK.NET_Z + aim.z) / RISK.NET_Z : 0)) *
+        RISK.LINE,
+    };
+    const chance = Math.min(RISK.MAX, Object.values(parts).reduce((a, b) => a + b, 0));
+    const main = Object.entries(parts).reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+    const reason = main === 'shot' && !HARD_SHOTS.has(type) ? 'unforced' : main;
+    return { chance, reason };
   }
 
   inReach(ball) {
@@ -85,7 +111,10 @@ export class Player {
     const scatter = (1 - quality) * SCATTER;
     const aim = { x: input.aimX + gauss() * scatter, z: input.aimZ + gauss() * scatter };
     const power = charge * (0.85 + 0.15 * quality);
-    const shot = planOutsideReturn(from, aim, power, 1, type) ?? planShot(type, from, aim, power, 1);
+    const outside = planOutsideReturn(from, aim, power, 1, type);
+    const risk = Player.missRisk(type, quality, charge, from.y, { x: input.aimX, z: input.aimZ });
+    const miss = !outside && Math.random() < risk.chance ? (Math.random() < MISS_NET_SHARE[type] ? 'net' : 'out') : null;
+    const shot = outside ?? (miss ? planMiss(miss, type, from, aim, power, 1) : planShot(type, from, aim, power, 1));
 
     Object.assign(ball.vel, shot.vel);
     resetContacts(ball);
@@ -94,6 +123,7 @@ export class Player {
     this.shotType = shot.type;
     this.lastShot = shot.type;
     this.lastQuality = quality;
+    this.lastMiss = miss && { kind: miss, reason: risk.reason };
     return true;
   }
 }

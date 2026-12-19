@@ -24,6 +24,8 @@ const AIM_BOUNDS = { X_MIN: -4.8, X_MAX: 4.8, Z_MIN: -9.8, Z_MAX: -0.5 };
 const ASSIST_REFRESH = 0.05;
 const SHOT_LABEL_TIME = 1.2;
 const MATCH_OVER_DELAY = 2.2;
+const MISS_LABEL = { net: 'a la red', out: 'fuera' };
+const MISS_REASON = { unforced: 'error no forzado', shot: 'golpe difícil', contact: 'mal contacto', charge: 'demasiada carga', low: 'bola muy baja', line: 'muy pegado a la línea' };
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(COLORS.BACKGROUND);
@@ -132,8 +134,9 @@ function updateHud() {
   }
 }
 
-function announceShot(who, type) {
-  shotLabel = `${who}: ${SHOT[type].label}`;
+function announceShot(who, type, miss = null) {
+  const fail = miss ? ` · ¡${MISS_LABEL[miss.kind]}! (${MISS_REASON[miss.reason]})` : '';
+  shotLabel = `${who}: ${SHOT[type].label}${fail}`;
   shotLabelTimer = SHOT_LABEL_TIME;
 }
 
@@ -397,7 +400,7 @@ function loop(now) {
   const playerHit = !serving && player.update(dt, input, ball);
   input.releaseHit = false;
   const aiHit = !serving && !(serveFlight && match.server === 'player') && ai.update(dt, ball, player.pos);
-  if (playerHit) announceShot('Jugador', player.lastShot);
+  if (playerHit) announceShot('Jugador', player.lastShot, player.lastMiss);
   if (aiHit) announceShot('IA', ai.lastShot);
   shotLabelTimer = Math.max(0, shotLabelTimer - dt);
 

@@ -1,6 +1,6 @@
 import { COURT, PLAYER } from '../config/constants.js';
 import { predictTrajectory, resetContacts } from '../physics/PhysicsEngine.js';
-import { planShot, planOutsideReturn, solveFlight, OVERHEAD_Y, KILL, SHOT } from '../game/ShotPlanner.js';
+import { planShot, planOutsideReturn, planMiss, OVERHEAD_Y, KILL, SHOT } from '../game/ShotPlanner.js';
 import { constrainMove, nextWaypoint, pathLength, canReachAcross, isHittableBy, regionOf, outsideZRange, OUT_MAX_X } from '../game/CourtBounds.js';
 
 const BOUNDS = { X_MIN: -4.5, X_MAX: 4.5, Z_MIN: -9.4, Z_MAX: -0.8 };
@@ -23,12 +23,11 @@ const DROP = { OPP_Z: 6.5, FROM_Z: -6.5, MAX_Y: 1.3 };
 const CONTRA = { Z: -7.8, PLAN_Z: -8.2, MAX_Y: 1.4, BONUS: 0.6 };
 const NET_RUSH_Z = 3.5;
 const LOB_CHANCE = 0.6;
-const MISS_TARGET = { NET_Z_MIN: 0.6, NET_Z_MAX: 1.6, NET_SPEED: 20, LONG_Z_MIN: 10.6, LONG_Z_MAX: 11.6, WIDE_X: 5.6 };
 
-// Equilibrado con pruebas automáticas (bot "jugador medio" gana ~65 % de puntos en Fácil, ~50 % en Medio, ~35 % en Difícil).
+// Equilibrado con pruebas automáticas, ya con fallos del jugador (bot "jugador medio" gana ~65 % de puntos en Fácil, ~50 % en Medio, ~35 % en Difícil).
 export const DIFFICULTY = {
-  easy: { label: 'Fácil', reaction: 0.4, speed: 0.76, readError: 0.8, wallRead: 0.8, leaveSense: 0.3, aimError: 1.0, whiffChance: 0.14, errorChance: 0.17, power: 0.8, lobChance: 0.35, overhead: 0.2, smashChance: 0.2, killChance: 0, dropChance: 0.04, contraChance: 0, goesOut: false },
-  medium: { label: 'Medio', reaction: 0.28, speed: 0.86, readError: 0.5, wallRead: 0.5, leaveSense: 0.7, aimError: 0.75, whiffChance: 0.08, errorChance: 0.13, power: 0.88, lobChance: 0.5, overhead: 0.6, smashChance: 0.4, killChance: 0.3, dropChance: 0.1, contraChance: 0.3, goesOut: true },
+  easy: { label: 'Fácil', reaction: 0.48, speed: 0.72, readError: 0.8, wallRead: 0.8, leaveSense: 0.3, aimError: 1.05, whiffChance: 0.14, errorChance: 0.2, power: 0.8, lobChance: 0.35, overhead: 0.2, smashChance: 0.2, killChance: 0, dropChance: 0.04, contraChance: 0, goesOut: false },
+  medium: { label: 'Medio', reaction: 0.28, speed: 0.86, readError: 0.5, wallRead: 0.5, leaveSense: 0.7, aimError: 0.8, whiffChance: 0.08, errorChance: 0.14, power: 0.88, lobChance: 0.5, overhead: 0.6, smashChance: 0.4, killChance: 0.3, dropChance: 0.1, contraChance: 0.3, goesOut: true },
   hard: { label: 'Difícil', reaction: 0.22, speed: 0.92, readError: 0.38, wallRead: 0.34, leaveSense: 0.95, aimError: 0.6, whiffChance: 0.05, errorChance: 0.1, power: 0.94, lobChance: 0.6, overhead: 0.9, smashChance: 0.55, killChance: 0.5, dropChance: 0.18, contraChance: 0.45, goesOut: true },
 };
 export const DIFFICULTY_KEYS = ['easy', 'medium', 'hard'];
@@ -219,22 +218,9 @@ export class AIController {
     const outside = planOutsideReturn(from, target, this.#shotPower('flat'), -1, Math.random() < 0.5 ? 'lob' : 'flat');
     const error = !outside && Math.random() < errorChance ? (Math.random() < 0.5 ? 'net' : 'out') : null;
     let shot;
-    if (outside) {
-      shot = outside;
-    } else if (error === 'net') {
-      const netTarget = { x: target.x, y: 0, z: rand(MISS_TARGET.NET_Z_MIN, MISS_TARGET.NET_Z_MAX) };
-      const dist = Math.hypot(netTarget.x - from.x, netTarget.z - from.z);
-      shot = { type, vel: solveFlight(from, netTarget, dist / MISS_TARGET.NET_SPEED).vel, spin: null };
-    } else if (error === 'out') {
-      if (Math.random() < 0.6) target.z = rand(MISS_TARGET.LONG_Z_MIN, MISS_TARGET.LONG_Z_MAX);
-      else target.x = Math.sign(target.x || 1) * MISS_TARGET.WIDE_X;
-      shot =
-        type === 'lob'
-          ? { type, vel: solveFlight(from, target, rand(1.7, 2.0)).vel, spin: null }
-          : planShot('flat', from, target, this.#shotPower('flat'), -1);
-    } else {
-      shot = planShot(type, from, target, this.#shotPower(type), -1);
-    }
+    if (outside) shot = outside;
+    else if (error) shot = planMiss(error, type, from, target, this.#shotPower('flat'), -1);
+    else shot = planShot(type, from, target, this.#shotPower(type), -1);
 
     Object.assign(ball.vel, shot.vel);
     resetContacts(ball);
