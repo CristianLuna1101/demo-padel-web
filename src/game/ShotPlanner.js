@@ -1,0 +1,206 @@
+import { COURT, PHYSICS } from '../config/constants.js';
+import { predictTrajectory } from '../physics/PhysicsEngine.js';
+
+const NET_CLEARANCE = 0.95 + PHYSICS.BALL_RADIUS;
+const SIM_DT = 1 / 60;
+const SIM_DT_COARSE = 1 / 20;
+const SIM_HORIZON = 3.5;
+const SAFE_NET_Y = 1.15;
+
+export const OVERHEAD_Y = 1.55;
+export const REMATE_CHARGE = 0.7;
+export const KILL = { CHARGE: 0.95, Y: 2.1, NET_DIST: 4.2, LATERAL_X: 2.2, MAX_DEPTH: 4 };
+
+export const SHOT = {
+  flat: { label: 'Golpe plano', speed: [12, 24] },
+  lob: { label: 'Globo', time: [1.6, 2.1], depth: [6, 9] },
+  drop: { label: 'Dejada', speed: 7, depth: [0.9, 2.4], spin: { bounce: 0.55, slide: 0.55 } },
+  bandeja: { label: 'Bandeja', speed: [13, 17], depth: [6.2, 9.2], spin: { bounce: 0.72, slide: 0.8 } },
+  remate: { label: 'Remate', speed: [19, 26], depth: [4.5, 8.8], spin: { bounce: 1.12, slide: 1.08 } },
+  kill: { label: 'Remate x3/x4', speed: [22, 26, 30], spin: { bounce: 1.15, slide: 1.08 } },
+  contrapared: { label: 'Contrapared' },
+};
+
+const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+
+export function solveFlight(from, target, t) {
+  const g = PHYSICS.GRAVITY;
+  const k = 1 + PHYSICS.AIR_DRAG * t * 0.5;
+  const vel = {
+    x: ((target.x - from.x) / t) * k,
+    y: ((target.y - from.y - 0.5 * g * t * t) / t) * k,
+    z: ((target.z - from.z) / t) * k,
+  };
+  const tn = (Math.abs(from.z) * k) / Math.max(1e-6, Math.abs(vel.z));
+  const yNet = from.y + (vel.y / k) * tn + 0.5 * g * tn * tn;
+  return { vel, clearsNet: yNet >= NET_CLEARANCE };
+}
+
+function bySpeed(from, target, speed, floor = 3) {
+  const dist = Math.hypot(target.x - from.x, target.z - from.z);
+  let shot = solveFlight(from, target, dist / speed);
+  while (!shot.clearsNet && speed > floor) {
+    speed *= 0.92;
+    shot = solveFlight(from, target, dist / speed);
+  }
+  return shot.vel;
+}
+
+function byTime(from, target, t) {
+  let shot = solveFlight(from, target, t);
+  while (!shot.clearsNet && t < 4) shot = solveFlight(from, target, (t *= 1.1));
+  return shot.vel;
+}
+
+// side: +1 si golpea el jugador (Z > 0), -1 si golpea la IA. Devuelve la z del objetivo en campo rival.
+const depthZ = (side, z, [min, max]) => -side * clamp(Math.abs(z), min, max);
+
+export function resolveShotType(request, ballY, charge, distToNet) {
+  if (request !== 'flat') return request;
+  if (ballY < OVERHEAD_Y) return 'flat';
+  if (charge < REMATE_CHARGE) return 'bandeja';
+  const kill = charge >= KILL.CHARGE && ballY >= KILL.Y && distToNet <= KILL.NET_DIST;
+  return kill ? 'kill' : 'remate';
+}
+
+function simBall(from, vel, spin) {
+  return {
+    pos: { ...from },
+    vel: { ...vel },
+    radius: PHYSICS.BALL_RADIUS,
+    bounces: 0,
+    walls: 0,
+    lastWall: null,
+    rolling: false,
+    spin: spin ?? null,
+    active: true,
+  };
+}
+
+// Remate de definición: busca un bote en campo rival que haga salir la bola de la pista (lateral = x3, fondo = x4).
+function planKill(from, aim, side) {
+  const lateral = Math.abs(aim.x) >= KILL.LATERAL_X;
+  const sx = Math.sign(aim.x) || 1;
+  const spin = SHOT.kill.spin;
+  const tries = [];
+  for (const speed of SHOT.kill.speed) {
+    for (let d = 1; d <= KILL.MAX_DEPTH; d += 0.5) {
+      if (lateral) for (let bx = 1.5; bx <= 4; bx += 0.5) tries.push({ speed, x: sx * bx, z: -side * d });
+      else for (const bx of [0, -0.8, 0.8]) tries.push({ speed, x: clamp(aim.x * 0.4 + bx, -3, 3), z: -side * d });
+    }
+  }
+  let fallback = null;
+  for (const t of tries) {
+    const shot = solveFlight(from, { x: t.x, y: 0, z: t.z }, Math.hypot(t.x - from.x, t.z - from.z) / t.speed);
+    if (!shot.clearsNet) continue;
+    const exit = killExit(from, shot.vel, spin, side);
+    if (!exit) continue;
+    if (exit === (lateral ? 'x3' : 'x4')) return { vel: shot.vel, spin, exit };
+    fallback ??= { vel: shot.vel, spin, exit };
+  }
+  return fallback;
+}
+
+// Se valida con dos pasos de simulación para que el resultado no dependa de los FPS.
+function killExit(from, vel, spin, side) {
+  const exit = killExitAt(from, vel, spin, side, SIM_DT);
+  return exit && exit === killExitAt(from, vel, spin, side, SIM_DT_COARSE) ? exit : null;
+}
+
+function killExitAt(from, vel, spin, side, dt) {
+  const sim = simBall(from, vel, spin);
+  let prevZ = from.z;
+  for (const s of predictTrajectory(sim, SIM_HORIZON, dt)) {
+    if (s.events.includes('net')) return null;
+    if (Math.sign(prevZ) !== Math.sign(s.z) && s.y < SAFE_NET_Y) return null;
+    prevZ = s.z;
+    if (s.bounces >= 2) return null;
+    if (s.bounces === 1 && s.events.includes('floor') && Math.sign(s.z) !== -side) return null;
+    if (!s.active) {
+      if (s.bounces !== 1 || Math.sign(s.z) !== -side) return null;
+      return Math.abs(s.x) > COURT.HALF_WIDTH ? 'x3' : 'x4';
+    }
+  }
+  return null;
+}
+
+// Contrapared: golpe contra el cristal propio que vuelve por encima de la red y bota en campo rival.
+function contraLanding(from, vel, side) {
+  const sim = simBall(from, vel, null);
+  let ownWall = false;
+  let walls = 0;
+  let prevZ = from.z;
+  for (const s of predictTrajectory(sim, SIM_HORIZON, SIM_DT)) {
+    if (s.events.includes('net') || !s.active) return null;
+    if (s.walls > walls) {
+      walls = s.walls;
+      if (s.wall.type === 'fence' || s.wall.side !== side || s.bounces > 0) return null;
+      ownWall = true;
+    }
+    if (Math.sign(prevZ) !== Math.sign(s.z) && s.y < SAFE_NET_Y) return null;
+    prevZ = s.z;
+    if (s.bounces > 0) {
+      if (!ownWall || Math.sign(s.z) !== -side) return null;
+      return { x: s.x, z: s.z, t: s.t };
+    }
+  }
+  return null;
+}
+
+function planContrapared(from, aim, side) {
+  const target = { x: aim.x, z: depthZ(side, aim.z, [3, 9]) };
+  let best = null;
+  const tryVel = (vy, vz) => {
+    const base = { x: 0, y: vy, z: side * vz };
+    const land = contraLanding(from, base, side);
+    if (!land) return;
+    const err = Math.abs(land.z - target.z);
+    if (!best || err < best.err) best = { base, land, err, vy, vz };
+  };
+  for (let vy = 3; vy <= 10; vy += 1) for (let vz = 5; vz <= 24; vz += 2) tryVel(vy, vz);
+  if (!best) return null;
+  const { vy: cy, vz: cz } = best;
+  for (const dy of [-0.5, 0, 0.5]) for (const dz of [-1, 0, 1]) if (dy || dz) tryVel(cy + dy, cz + dz);
+  const { base, land } = best;
+  const probe = contraLanding(from, { ...base, x: 1 }, side);
+  let vel = base;
+  if (probe && Math.abs(probe.x - land.x) > 1e-3) {
+    const vx = clamp((target.x - land.x) / (probe.x - land.x), -6, 6);
+    const tuned = { ...base, x: vx };
+    if (contraLanding(from, tuned, side)) vel = tuned;
+  }
+  return { vel, spin: null };
+}
+
+// Devuelve { type, vel, spin } listo para aplicar a la bola. power ∈ [0, 1].
+export function planShot(type, from, aim, power, side) {
+  const p = clamp(power, 0, 1);
+  const cfg = SHOT[type];
+  if (type === 'kill') {
+    const kill = planKill(from, aim, side);
+    if (kill) return { type, ...kill };
+    return planShot('remate', from, aim, p, side);
+  }
+  if (type === 'contrapared') {
+    const contra = planContrapared(from, aim, side);
+    if (contra) return { type, ...contra };
+    return planShot('lob', from, aim, p, side);
+  }
+  if (type === 'lob') {
+    const target = { x: aim.x, y: 0, z: depthZ(side, aim.z, cfg.depth) };
+    return { type, vel: byTime(from, target, lerp(cfg.time[0], cfg.time[1], p)), spin: null };
+  }
+  if (type === 'drop') {
+    const target = { x: aim.x, y: 0, z: depthZ(side, aim.z, cfg.depth) };
+    const dist = Math.hypot(target.x - from.x, target.z - from.z);
+    return { type, vel: byTime(from, target, dist / cfg.speed), spin: cfg.spin };
+  }
+  if (type === 'bandeja' || type === 'remate') {
+    const target = { x: aim.x, y: 0, z: depthZ(side, aim.z, cfg.depth) };
+    const t = type === 'bandeja' ? p / REMATE_CHARGE : p;
+    return { type, vel: bySpeed(from, target, lerp(cfg.speed[0], cfg.speed[1], clamp(t, 0, 1))), spin: cfg.spin };
+  }
+  const target = { x: aim.x, y: 0, z: aim.z };
+  return { type: 'flat', vel: bySpeed(from, target, lerp(SHOT.flat.speed[0], SHOT.flat.speed[1], p)), spin: null };
+}

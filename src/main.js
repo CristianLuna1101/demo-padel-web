@@ -10,12 +10,14 @@ import { AIController, DIFFICULTY, DIFFICULTY_KEYS } from './entities/AIControll
 import { MatchManager } from './game/MatchManager.js';
 import { predictPlayerHit } from './game/ShotAssist.js';
 import { ShotMarker } from './scene/ShotMarker.js';
+import { SHOT, REMATE_CHARGE, KILL } from './game/ShotPlanner.js';
 
 const CAMERA_POS = { x: 0, y: 5.5, z: 14.5 };
 const CAMERA_TARGET = { x: 0, y: 0.8, z: -1 };
 const CAMERA_FOLLOW_X = 0.3;
 const AIM_BOUNDS = { X_MIN: -4.8, X_MAX: 4.8, Z_MIN: -9.8, Z_MAX: -0.5 };
 const ASSIST_REFRESH = 0.05;
+const SHOT_LABEL_TIME = 1.2;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(COLORS.BACKGROUND);
@@ -71,7 +73,14 @@ const hud = {
   pointsAi: document.getElementById('points-ai'),
   banner: document.getElementById('banner'),
   difficulty: document.getElementById('difficulty'),
+  shot: document.getElementById('shot'),
+  charge: document.getElementById('charge'),
+  chargeFill: document.getElementById('charge-fill'),
 };
+document.getElementById('charge-remate').style.left = `${REMATE_CHARGE * 100}%`;
+document.getElementById('charge-kill').style.left = `${KILL.CHARGE * 100}%`;
+let shotLabel = '';
+let shotLabelTimer = 0;
 const hudCache = {};
 
 function setHud(key, value) {
@@ -87,6 +96,18 @@ function updateHud() {
   setHud('pointsAi', match.pointLabel('ai'));
   setHud('banner', match.bannerText);
   setHud('difficulty', `IA: ${DIFFICULTY[ai.level].label}`);
+  setHud('shot', shotLabelTimer > 0 ? shotLabel : '');
+  const pct = `${Math.round(player.charge * 100)}%`;
+  if (hudCache.chargePct !== pct) {
+    hudCache.chargePct = pct;
+    hud.chargeFill.style.width = pct;
+    hud.charge.classList.toggle('active', player.charge > 0);
+  }
+}
+
+function announceShot(who, type) {
+  shotLabel = `${who}: ${SHOT[type].label}`;
+  shotLabelTimer = SHOT_LABEL_TIME;
 }
 
 function tryPlayerServe() {
@@ -110,7 +131,8 @@ function launchTestBall() {
 const DIGIT_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Numpad1', 'Numpad2', 'Numpad3'];
 const keys = new Set();
 const aim = { x: 0, z: -6 };
-const input = { moveX: 0, moveZ: 0, aimX: 0, aimZ: -6, hitType: 'flat', isCharging: false, releaseHit: false };
+const input = { moveX: 0, moveZ: 0, aimX: 0, aimZ: -6, hitType: 'flat', isCharging: false, releaseHit: false, blockHit: false };
+let chargeButton = -1;
 let orbitMode = false;
 
 const MOVE_KEYS = {
@@ -163,14 +185,21 @@ renderer.domElement.addEventListener('mousemove', (e) => {
 
 const BUTTON_SHOT = { 0: 'flat', 2: 'lob' };
 
+function shotRequest(e) {
+  if (keys.has('KeyQ')) return 'contrapared';
+  if (e.shiftKey && e.button === 0) return 'drop';
+  return BUTTON_SHOT[e.button];
+}
+
 renderer.domElement.addEventListener('mousedown', (e) => {
   if (orbitMode || !BUTTON_SHOT[e.button] || input.isCharging) return;
   if (e.button === 0 && tryPlayerServe()) return;
-  input.hitType = BUTTON_SHOT[e.button];
+  input.hitType = shotRequest(e);
   input.isCharging = true;
+  chargeButton = e.button;
 });
 window.addEventListener('mouseup', (e) => {
-  if (orbitMode || !input.isCharging || BUTTON_SHOT[e.button] !== input.hitType) return;
+  if (orbitMode || !input.isCharging || e.button !== chargeButton) return;
   input.isCharging = false;
   input.releaseHit = true;
 });
@@ -225,10 +254,13 @@ function loop(now) {
   input.aimZ = aim.z;
   const serving = match.isServing;
   const serveFlight = match.serveInPlay && ball.bounces === 0;
-  if (serveFlight && match.server === 'ai') input.releaseHit = false;
+  input.blockHit = serveFlight && match.server === 'ai';
   const playerHit = !serving && player.update(dt, input, ball);
   input.releaseHit = false;
   const aiHit = !serving && !(serveFlight && match.server === 'player') && ai.update(dt, ball, player.pos);
+  if (playerHit) announceShot('Jugador', player.lastShot);
+  if (aiHit) announceShot('IA', ai.lastShot);
+  shotLabelTimer = Math.max(0, shotLabelTimer - dt);
 
   const physEvents = stepBall(ball, dt);
   match.update(dt, ball, physEvents, playerHit, aiHit, player, ai);
@@ -244,8 +276,8 @@ function loop(now) {
   shotMarker.update(prediction);
 
   const swingProgress = player.swingTimer > 0 ? 1 - player.swingTimer / SWING_TIME : 0;
-  playerMesh.update(player.pos, aim, swingProgress, player.charge, player.shotSide);
-  aiMesh.update(ai.pos, ai.aimPos, ai.swingTimer > 0 ? 1 - ai.swingTimer / SWING_TIME : 0, 0, ai.shotSide);
+  playerMesh.update(player.pos, aim, swingProgress, player.charge, player.shotSide, player.shotType);
+  aiMesh.update(ai.pos, ai.aimPos, ai.swingTimer > 0 ? 1 - ai.swingTimer / SWING_TIME : 0, 0, ai.shotSide, ai.shotType);
 
   if (orbitMode) controls.update(dt);
   else updateGameCamera(dt);

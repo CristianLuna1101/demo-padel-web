@@ -1,4 +1,4 @@
-import { PHYSICS } from '../config/constants.js';
+import { COURT, PHYSICS } from '../config/constants.js';
 import { resetContacts } from '../physics/PhysicsEngine.js';
 
 const POINT_LABELS = ['0', '15', '30', '40'];
@@ -197,7 +197,9 @@ export class MatchManager {
       if (ball.bounces >= 2) return this.#endPoint(hitter, 'Doble bote');
     }
     if (!ball.active) {
-      return ball.bounces === 0 ? this.#endPoint(other, 'Bola fuera') : this.#endPoint(hitter, 'Bola fuera de pista');
+      if (ball.bounces === 0) return this.#endPoint(other, 'Bola fuera');
+      const lateral = Math.abs(ball.pos.x) > COURT.HALF_WIDTH;
+      return this.#endPoint(hitter, lateral ? '¡Por 3! Sale por el lateral' : '¡Por 4! Sale por el fondo');
     }
   }
 

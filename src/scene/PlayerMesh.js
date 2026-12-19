@@ -13,19 +13,9 @@ const HIP_Y = 0.92;
 const MAX_YAW = 0.6;
 const STRIDE = 2.4;
 const RUN_SPEED_REF = 5;
-
-const POSE = {
-  rest: { z: 0.35, y: 0.2, x: 0.55, elbow: 0.7, twist: 0.07, lx: 0.25, lz: -0.18, le: 0.4 },
-  forehand: [
-    { z: 1.25, y: -1.35, x: 0.1, elbow: 0.35, twist: -0.47, lx: 1.15, lz: -0.48, le: 0.4 },
-    { z: 0.75, y: 1.45, x: 0.25, elbow: 0.25, twist: 0.5, lx: 0.61, lz: -0.3, le: 0.4 },
-  ],
-  backhand: [
-    { z: -0.85, y: 1.0, x: 0.35, elbow: 1.0, twist: 0.7, lx: 0.6, lz: 0.25, le: 1.1 },
-    { z: -0.1, y: 0, x: 1.2, elbow: 0.25, twist: 0.25, lx: 1.0, lz: 0.35, le: 0.5 },
-    { z: 1.2, y: 0.5, x: 0.7, elbow: 0.3, twist: -0.35, lx: 0.7, lz: 0.2, le: 0.6 },
-  ],
-};
+const JUMP_HEIGHT = 0.28;
+const DROP_SCALE = 0.55;
+const TURN_RATE = 14;
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const easeInOut = (t) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
@@ -40,6 +30,42 @@ function samplePoses(keys, t) {
   const f = t * (keys.length - 1);
   const i = Math.min(keys.length - 2, Math.floor(f));
   return blendPose(keys[i], keys[i + 1], f - i);
+}
+
+const POSE = {
+  rest: { z: 0.35, y: 0.2, x: 0.55, elbow: 0.7, twist: 0.07, lx: 0.25, lz: -0.18, le: 0.4 },
+  forehand: [
+    { z: 1.25, y: -1.35, x: 0.1, elbow: 0.35, twist: -0.47, lx: 1.15, lz: -0.48, le: 0.4 },
+    { z: 0.75, y: 1.45, x: 0.25, elbow: 0.25, twist: 0.5, lx: 0.61, lz: -0.3, le: 0.4 },
+  ],
+  backhand: [
+    { z: -0.85, y: 1.0, x: 0.35, elbow: 1.0, twist: 0.7, lx: 0.6, lz: 0.25, le: 1.1 },
+    { z: -0.1, y: 0, x: 1.2, elbow: 0.25, twist: 0.25, lx: 1.0, lz: 0.35, le: 0.5 },
+    { z: 1.2, y: 0.5, x: 0.7, elbow: 0.3, twist: -0.35, lx: 0.7, lz: 0.2, le: 0.6 },
+  ],
+  bandeja: [
+    { z: 2.5, y: -0.6, x: 0.0, elbow: 1.6, twist: -0.6, lx: 2.2, lz: -0.3, le: 0.2, lean: -0.1 },
+    { z: 2.7, y: 0.3, x: 0.6, elbow: 0.25, twist: -0.1, lx: 1.2, lz: -0.4, le: 0.6, lean: 0.05 },
+    { z: 1.0, y: 1.2, x: 0.9, elbow: 0.4, twist: 0.45, lx: 0.5, lz: -0.2, le: 0.5, lean: 0.15 },
+  ],
+  smash: [
+    { z: 2.6, y: -1.0, x: -0.3, elbow: 2.0, twist: -0.8, lx: 2.6, lz: -0.2, le: 0.1, lean: -0.2 },
+    { z: 3.0, y: 0, x: 0.3, elbow: 0.1, twist: 0.0, lx: 1.4, lz: -0.4, le: 0.6, lean: 0.1 },
+    { z: 0.6, y: 0.8, x: 1.4, elbow: 0.3, twist: 0.7, lx: 0.4, lz: -0.3, le: 0.8, lean: 0.35 },
+  ],
+};
+for (const key in POSE) {
+  if (Array.isArray(POSE[key])) for (const k of POSE[key]) k.lean ??= 0;
+  else POSE[key].lean ??= 0;
+}
+POSE.dropForehand = POSE.forehand.map((k) => blendPose(POSE.rest, k, DROP_SCALE));
+POSE.dropBackhand = POSE.backhand.map((k) => blendPose(POSE.rest, k, DROP_SCALE));
+
+function poseKeys(shotType, shotSide) {
+  if (shotType === 'bandeja') return POSE.bandeja;
+  if (shotType === 'remate' || shotType === 'kill') return POSE.smash;
+  if (shotType === 'drop') return shotSide === 'backhand' ? POSE.dropBackhand : POSE.dropForehand;
+  return POSE[shotSide] ?? POSE.forehand;
 }
 
 function mesh(geo, mat, x = 0, y = 0, z = 0) {
@@ -109,6 +135,7 @@ export class PlayerMesh {
     this.phase = 0;
     this.runAmp = 0;
     this.armPose = { ...POSE.rest };
+    this.turn = 0;
   }
 
   #buildLeg(mat, x) {
@@ -209,7 +236,7 @@ export class PlayerMesh {
     return paddle;
   }
 
-  update(pos, aimPos, swingProgress, charge = 0, shotSide = 'forehand') {
+  update(pos, aimPos, swingProgress, charge = 0, shotSide = 'forehand', shotType = 'flat') {
     const now = performance.now();
     const dt = Math.min(0.05, Math.max(1e-3, (now - this.prevTime) / 1000));
     this.prevTime = now;
@@ -228,16 +255,20 @@ export class PlayerMesh {
     const facing = aimPos.z > pos.z ? Math.PI : 0;
     let yaw = Math.atan2(-(aimPos.x - pos.x), -(aimPos.z - pos.z)) - facing;
     yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
-    this.root.rotation.y = facing + Math.max(-MAX_YAW, Math.min(MAX_YAW, yaw * 0.5));
-    this.body.position.y = Math.abs(s) * 0.04 * amp;
+    const swinging = swingProgress > 0;
+    const backTurn = shotType === 'contrapared' && (swinging || charge > 0) ? Math.PI : 0;
+    this.turn = lerp(this.turn, backTurn, 1 - Math.exp(-TURN_RATE * dt));
+    this.root.rotation.y = facing + this.turn + Math.max(-MAX_YAW, Math.min(MAX_YAW, yaw * 0.5)) * (1 - this.turn / Math.PI);
+    const jumping = swinging && (shotType === 'remate' || shotType === 'kill');
+    const jump = jumping ? Math.sin(Math.PI * swingProgress) * JUMP_HEIGHT : 0;
+    this.body.position.y = Math.abs(s) * 0.04 * amp + jump;
 
     this.legL.rotation.x = s * 0.7 * amp + 0.08;
     this.legR.rotation.x = -s * 0.7 * amp + 0.08;
     this.legL.userData.knee.rotation.x = -(0.15 + 0.9 * Math.max(0, -s)) * amp - 0.12;
     this.legR.userData.knee.rotation.x = -(0.15 + 0.9 * Math.max(0, s)) * amp - 0.12;
 
-    const keys = POSE[shotSide] ?? POSE.forehand;
-    const swinging = swingProgress > 0;
+    const keys = poseKeys(shotType, shotSide);
     if (swinging) {
       this.armPose = samplePoses(keys, easeInOut(swingProgress));
     } else {
@@ -255,7 +286,7 @@ export class PlayerMesh {
     this.armL.userData.elbow.rotation.x = pose.le + 0.5 * amp * run;
 
     this.torso.rotation.y = pose.twist;
-    this.torso.rotation.x = -0.12 * amp;
+    this.torso.rotation.x = -0.12 * amp - pose.lean;
     this.head.rotation.y = -this.torso.rotation.y * 0.8;
 
     this.aimMarker.position.set(aimPos.x, 0.02, aimPos.z);

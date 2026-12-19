@@ -1,6 +1,7 @@
 import { COURT, PHYSICS } from '../config/constants.js';
 
 const REST_VY = 0.4;
+const NO_SPIN = { bounce: 1, slide: 1 };
 const { HALF_WIDTH, HALF_LENGTH, NET, GLASS, FENCE } = COURT;
 
 export function createBallState() {
@@ -12,6 +13,7 @@ export function createBallState() {
     walls: 0,
     lastWall: null,
     rolling: false,
+    spin: null,
     lastHitBy: null,
     active: true,
   };
@@ -43,6 +45,7 @@ export function resetContacts(ball) {
   ball.walls = 0;
   ball.lastWall = null;
   ball.rolling = false;
+  ball.spin = null;
 }
 
 function subStep(ball, h, events) {
@@ -63,15 +66,18 @@ function subStep(ball, h, events) {
   if (pos.y <= r) {
     pos.y = r;
     if (vel.y < -REST_VY) {
-      vel.y = -vel.y * PHYSICS.RESTITUTION.FLOOR;
-      vel.x *= PHYSICS.FRICTION.FLOOR;
-      vel.z *= PHYSICS.FRICTION.FLOOR;
+      const spin = ball.spin ?? NO_SPIN;
+      ball.spin = null;
+      vel.y = -vel.y * PHYSICS.RESTITUTION.FLOOR * spin.bounce;
+      vel.x *= PHYSICS.FRICTION.FLOOR * spin.slide;
+      vel.z *= PHYSICS.FRICTION.FLOOR * spin.slide;
       ball.bounces++;
       ball.rolling = false;
       push(events, 'floor');
     } else {
       if (!ball.rolling) {
         ball.rolling = true;
+        ball.spin = null;
         ball.bounces++;
         push(events, 'floor');
       }
