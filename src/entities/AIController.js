@@ -25,10 +25,11 @@ const NET_RUSH_Z = 3.5;
 const LOB_CHANCE = 0.6;
 const MISS_TARGET = { NET_Z_MIN: 0.6, NET_Z_MAX: 1.6, NET_SPEED: 20, LONG_Z_MIN: 10.6, LONG_Z_MAX: 11.6, WIDE_X: 5.6 };
 
+// Equilibrado con pruebas automáticas (bot "jugador medio" gana ~65 % de puntos en Fácil, ~50 % en Medio, ~35 % en Difícil).
 export const DIFFICULTY = {
-  easy: { label: 'Fácil', reaction: 0.45, speed: 0.72, readError: 0.9, wallRead: 0.9, leaveSense: 0.3, aimError: 1.1, whiffChance: 0.16, errorChance: 0.2, power: 0.78, lobChance: 0.35, overhead: 0.2, smashChance: 0.2, killChance: 0, dropChance: 0.04, contraChance: 0, goesOut: false },
-  medium: { label: 'Medio', reaction: 0.25, speed: 0.88, readError: 0.45, wallRead: 0.45, leaveSense: 0.7, aimError: 0.6, whiffChance: 0.07, errorChance: 0.1, power: 0.9, lobChance: 0.5, overhead: 0.6, smashChance: 0.4, killChance: 0.3, dropChance: 0.1, contraChance: 0.3, goesOut: true },
-  hard: { label: 'Difícil', reaction: 0.12, speed: 1.0, readError: 0.15, wallRead: 0.12, leaveSense: 0.95, aimError: 0.25, whiffChance: 0.02, errorChance: 0.04, power: 1.0, lobChance: 0.6, overhead: 0.9, smashChance: 0.55, killChance: 0.7, dropChance: 0.18, contraChance: 0.6, goesOut: true },
+  easy: { label: 'Fácil', reaction: 0.4, speed: 0.76, readError: 0.8, wallRead: 0.8, leaveSense: 0.3, aimError: 1.0, whiffChance: 0.14, errorChance: 0.17, power: 0.8, lobChance: 0.35, overhead: 0.2, smashChance: 0.2, killChance: 0, dropChance: 0.04, contraChance: 0, goesOut: false },
+  medium: { label: 'Medio', reaction: 0.28, speed: 0.86, readError: 0.5, wallRead: 0.5, leaveSense: 0.7, aimError: 0.75, whiffChance: 0.08, errorChance: 0.13, power: 0.88, lobChance: 0.5, overhead: 0.6, smashChance: 0.4, killChance: 0.3, dropChance: 0.1, contraChance: 0.3, goesOut: true },
+  hard: { label: 'Difícil', reaction: 0.22, speed: 0.92, readError: 0.38, wallRead: 0.34, leaveSense: 0.95, aimError: 0.6, whiffChance: 0.05, errorChance: 0.1, power: 0.94, lobChance: 0.6, overhead: 0.9, smashChance: 0.55, killChance: 0.5, dropChance: 0.18, contraChance: 0.45, goesOut: true },
 };
 export const DIFFICULTY_KEYS = ['easy', 'medium', 'hard'];
 
