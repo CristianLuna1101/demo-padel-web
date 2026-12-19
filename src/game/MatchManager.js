@@ -6,9 +6,11 @@ const SERVE_Z = 7.4;
 const SERVE_X = 2.2;
 const RECEIVE_Z = 8.6;
 const SERVE_HEIGHT = 1.1;
-const SERVE_DROP_VY = -1.5;
-const SERVE_HIT_HEIGHT = 0.75;
-const SERVE_HIT_DELAY = 0.45;
+// Se bota la bola con fuerza para que suba hasta la cintura (~0.95 m) y se golpea tras el bote.
+const SERVE_DROP_VY = -3.4;
+const SERVE_READY_Y = 0.5;
+const SERVE_AUTO_Y = 0.4;
+const SERVE_HIT_DELAY = 0.6;
 const SERVE_FLIGHT_TIME = 0.95;
 const SERVE_LINE_Z = 6.95;
 const SERVE_BOX_X = 4.6;
@@ -46,6 +48,7 @@ export class MatchManager {
     this.stateTimer = 0;
     this.bounceTimer = -1;
     this.hitReady = false;
+    this.queuedAim = null;
     this.serveBoxSign = 0;
     this.serveInPlay = false;
   }
@@ -119,6 +122,11 @@ export class MatchManager {
     this.bannerText = this.#serveTag() + (this.server === 'player' ? 'Tu saque (Clic o Espacio)' : 'Saca la IA');
   }
 
+  // Clic durante la caída de la bola: se guarda y se golpea en cuanto se pueda.
+  queueServe(aim) {
+    if (this.state === 'SERVE_BOUNCE' && !this.hitReady) this.queuedAim = aim;
+  }
+
   startServe(ball) {
     if (this.state !== 'SERVE_WAIT') return false;
     Object.assign(ball.vel, { x: 0, y: SERVE_DROP_VY, z: 0 });
@@ -129,6 +137,7 @@ export class MatchManager {
     this.stateTimer = 0;
     this.bounceTimer = -1;
     this.hitReady = false;
+    this.queuedAim = null;
     this.bannerText = '';
     return true;
   }
@@ -158,6 +167,7 @@ export class MatchManager {
     if (server === ai) Object.assign(ai.aimPos, { x: target.x, z: target.z });
 
     this.serveBoxSign = boxSign;
+    this.queuedAim = null;
     this.serveInPlay = true;
     this.state = 'RALLY';
     this.stateTimer = 0;
@@ -176,9 +186,14 @@ export class MatchManager {
     if (this.state === 'SERVE_BOUNCE') {
       if (ball.bounces < 1) return;
       this.bounceTimer = this.bounceTimer < 0 ? 0 : this.bounceTimer + dt;
-      this.hitReady ||= (ball.pos.y >= SERVE_HIT_HEIGHT && ball.vel.y > 0) || this.bounceTimer >= SERVE_HIT_DELAY;
-      if (this.server === 'player' && this.hitReady) this.bannerText = '¡Golpea! (Clic o Espacio)';
-      if ((this.server === 'ai' && this.hitReady) || ball.bounces >= 2) this.serveHit(ball, player, ai);
+      this.hitReady ||= (ball.pos.y >= SERVE_READY_Y && ball.vel.y > 0) || this.bounceTimer >= SERVE_HIT_DELAY;
+      if (!this.hitReady) return;
+      if (this.server === 'player') this.bannerText = '¡Golpea! (Clic o Espacio)';
+      const falling = ball.vel.y <= 0;
+      // Si no se golpea, saque automático antes de que la bola vuelva al suelo (nunca desde el suelo).
+      const late = falling && ball.pos.y + ball.vel.y * dt <= SERVE_AUTO_Y;
+      if (this.server === 'player' && this.queuedAim && (falling || late)) return this.serveHit(ball, player, ai, this.queuedAim);
+      if ((this.server === 'ai' && falling) || late || ball.bounces >= 2) this.serveHit(ball, player, ai);
       return;
     }
 

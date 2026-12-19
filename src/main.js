@@ -141,6 +141,7 @@ function tryPlayerServe() {
   if (appState !== 'playing' || !match.isServing || match.server !== 'player') return false;
   if (match.state === 'SERVE_WAIT') match.startServe(ball);
   else if (match.serveReady) match.serveHit(ball, player, ai, aim);
+  else match.queueServe(aim);
   return true;
 }
 
