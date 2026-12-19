@@ -24,6 +24,12 @@ const AIM_BOUNDS = { X_MIN: -4.8, X_MAX: 4.8, Z_MIN: -9.8, Z_MAX: -0.5 };
 const ASSIST_REFRESH = 0.05;
 const SHOT_LABEL_TIME = 1.2;
 const MATCH_OVER_DELAY = 2.2;
+// La ayuda de controles se ve unos segundos al empezar, en pausa y con F1.
+const HELP_TIME = 6;
+// La tecla R (bola de prueba) solo funciona abriendo el juego con ?debug en la URL.
+const DEBUG = new URLSearchParams(location.search).has('debug');
+let helpTimer = 0;
+let helpPinned = false;
 const MISS_LABEL = { net: 'a la red', out: 'fuera' };
 const MISS_REASON = { unforced: 'error no forzado', shot: 'golpe difícil', contact: 'mal contacto', charge: 'demasiada carga', low: 'bola muy baja', line: 'muy pegado a la línea' };
 
@@ -187,24 +193,31 @@ function readMovement() {
 }
 
 window.addEventListener('keydown', (e) => {
-  if (MOVE_KEYS[e.code] || e.code === 'Space') e.preventDefault();
+  if (MOVE_KEYS[e.code] || e.code === 'Space' || e.code === 'F1') e.preventDefault();
   keys.add(e.code);
   if (e.repeat) return;
   if (e.code === 'Escape' || e.code === 'KeyP') return togglePause();
   if (e.code === 'Enter' && appState === 'menu') return startMatch();
+  if (e.code === 'F1') return toggleHelp();
   const level = DIFFICULTY_KEYS[DIGIT_KEYS.indexOf(e.code) % 3];
   if (level) setDifficulty(level);
   if (appState !== 'playing') return;
-  if (e.code === 'KeyR' && !match.isServing) launchTestBall();
+  if (e.code === 'KeyR' && DEBUG && !match.isServing) launchTestBall();
   if (e.code === 'Space') tryPlayerServe();
   if (e.code === 'KeyC') toggleOrbit();
   if (e.code === 'KeyH') shotMarker.enabled = !shotMarker.enabled;
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
-window.addEventListener('blur', () => {
+// Al cambiar de pestaña o de ventana el partido se pausa solo.
+function autoPause() {
   keys.clear();
   input.isCharging = false;
   player.charge = 0;
+  if (appState === 'playing') setAppState('paused');
+}
+window.addEventListener('blur', autoPause);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) autoPause();
 });
 
 const raycaster = new THREE.Raycaster();
@@ -293,6 +306,8 @@ function setAppState(next) {
   document.activeElement?.blur();
   for (const [name, el] of Object.entries(screens)) el.hidden = name !== next;
   document.getElementById('hud').classList.toggle('in-menu', next === 'menu');
+  document.getElementById('hud').classList.toggle('in-over', next === 'over');
+  updateHelp();
   keys.clear();
   input.isCharging = false;
   input.releaseHit = false;
@@ -319,7 +334,19 @@ function startMatch() {
   match.prepareServe(ball, player, ai);
   prediction = NO_PREDICTION;
   shotLabelTimer = 0;
+  helpTimer = HELP_TIME;
   setAppState('playing');
+}
+
+function toggleHelp() {
+  const visible = helpPinned || helpTimer > 0;
+  helpPinned = !visible;
+  helpTimer = 0;
+  updateHelp();
+}
+function updateHelp() {
+  const show = helpPinned || helpTimer > 0 || appState === 'paused';
+  document.getElementById('controls').classList.toggle('hidden', !show);
 }
 
 function togglePause() {
@@ -403,6 +430,7 @@ function loop(now) {
   if (playerHit) announceShot('Jugador', player.lastShot, player.lastMiss);
   if (aiHit) announceShot('IA', ai.lastShot);
   shotLabelTimer = Math.max(0, shotLabelTimer - dt);
+  if (helpTimer > 0 && (helpTimer -= dt) <= 0) updateHelp();
 
   const physEvents = stepBall(ball, dt);
   match.update(dt, ball, physEvents, playerHit, aiHit, player, ai);
