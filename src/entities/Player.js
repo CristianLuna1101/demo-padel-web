@@ -1,4 +1,5 @@
 import { PHYSICS, PLAYER } from '../config/constants.js';
+import { resetContacts } from '../physics/PhysicsEngine.js';
 
 const BOUNDS = { X_MIN: -4.6, X_MAX: 4.6, Z_MIN: 0.6, Z_MAX: 9.6 };
 const HIT_CENTER_Y = 1.0;
@@ -78,7 +79,7 @@ export class Player {
     }
 
     Object.assign(ball.vel, shot.vel);
-    ball.bounces = 0;
+    resetContacts(ball);
     ball.lastHitBy = 'player';
     return true;
   }

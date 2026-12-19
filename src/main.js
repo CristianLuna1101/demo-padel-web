@@ -3,16 +3,19 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { COURT, PHYSICS, COLORS } from './config/constants.js';
 import { CourtBuilder } from './scene/CourtBuilder.js';
 import { BallMesh } from './scene/BallMesh.js';
-import { createBallState, stepBall } from './physics/PhysicsEngine.js';
+import { createBallState, stepBall, resetContacts } from './physics/PhysicsEngine.js';
 import { PlayerMesh } from './scene/PlayerMesh.js';
 import { Player, SWING_TIME } from './entities/Player.js';
 import { AIController, DIFFICULTY, DIFFICULTY_KEYS } from './entities/AIController.js';
 import { MatchManager } from './game/MatchManager.js';
+import { predictPlayerHit } from './game/ShotAssist.js';
+import { ShotMarker } from './scene/ShotMarker.js';
 
 const CAMERA_POS = { x: 0, y: 5.5, z: 14.5 };
 const CAMERA_TARGET = { x: 0, y: 0.8, z: -1 };
 const CAMERA_FOLLOW_X = 0.3;
 const AIM_BOUNDS = { X_MIN: -4.8, X_MAX: 4.8, Z_MIN: -9.8, Z_MAX: -0.5 };
+const ASSIST_REFRESH = 0.05;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(COLORS.BACKGROUND);
@@ -55,6 +58,10 @@ const playerMesh = new PlayerMesh(scene, COLORS.PLAYER);
 const ai = new AIController();
 const aiMesh = new PlayerMesh(scene, 0x2563eb, false);
 const match = new MatchManager();
+const shotMarker = new ShotMarker(scene);
+const NO_PREDICTION = { bounce: null, wall: null };
+let assistTimer = 0;
+let prediction = NO_PREDICTION;
 match.prepareServe(ball, player, ai);
 
 const hud = {
@@ -95,7 +102,7 @@ const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 function launchTestBall() {
   Object.assign(ball.pos, { x: rand(-3, 3), y: 1.2, z: -7 });
   Object.assign(ball.vel, { x: rand(-3, 3), y: rand(3.5, 5), z: rand(10, 14) });
-  ball.bounces = 0;
+  resetContacts(ball);
   ball.lastHitBy = 'ai';
   ball.active = true;
 }
@@ -133,6 +140,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyR') launchTestBall();
   if (e.code === 'Space') tryPlayerServe();
   if (e.code === 'KeyC') toggleOrbit();
+  if (e.code === 'KeyH') shotMarker.enabled = !shotMarker.enabled;
   const level = DIFFICULTY_KEYS[DIGIT_KEYS.indexOf(e.code) % 3];
   if (level) ai.setDifficulty(level);
 });
@@ -226,6 +234,14 @@ function loop(now) {
   match.update(dt, ball, physEvents, playerHit, aiHit, player, ai);
   updateHud();
   ballMesh.update(ball.pos);
+
+  assistTimer -= dt;
+  if (match.state !== 'RALLY') prediction = NO_PREDICTION;
+  else if (assistTimer <= 0) {
+    prediction = predictPlayerHit(ball);
+    assistTimer = ASSIST_REFRESH;
+  }
+  shotMarker.update(prediction);
 
   const swingProgress = player.swingTimer > 0 ? 1 - player.swingTimer / SWING_TIME : 0;
   playerMesh.update(player.pos, aim, swingProgress, player.charge, player.shotSide);

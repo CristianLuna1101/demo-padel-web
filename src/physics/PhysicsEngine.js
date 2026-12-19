@@ -9,6 +9,9 @@ export function createBallState() {
     vel: { x: 0, y: 0, z: 0 },
     radius: PHYSICS.BALL_RADIUS,
     bounces: 0,
+    walls: 0,
+    lastWall: null,
+    rolling: false,
     lastHitBy: null,
     active: true,
   };
@@ -27,6 +30,19 @@ function sideWallHeight(absZ) {
 
 function push(events, evt) {
   if (events[events.length - 1] !== evt) events.push(evt);
+}
+
+function wallHit(ball, type, events) {
+  ball.walls++;
+  ball.lastWall = { type, side: Math.sign(ball.pos.z) || 1, bounces: ball.bounces };
+  push(events, type);
+}
+
+export function resetContacts(ball) {
+  ball.bounces = 0;
+  ball.walls = 0;
+  ball.lastWall = null;
+  ball.rolling = false;
 }
 
 function subStep(ball, h, events) {
@@ -51,8 +67,14 @@ function subStep(ball, h, events) {
       vel.x *= PHYSICS.FRICTION.FLOOR;
       vel.z *= PHYSICS.FRICTION.FLOOR;
       ball.bounces++;
+      ball.rolling = false;
       push(events, 'floor');
     } else {
+      if (!ball.rolling) {
+        ball.rolling = true;
+        ball.bounces++;
+        push(events, 'floor');
+      }
       vel.y = 0;
       const roll = Math.max(0, 1 - 1.5 * h);
       vel.x *= roll;
@@ -78,14 +100,14 @@ function subStep(ball, h, events) {
         vel.x = -vel.x * PHYSICS.RESTITUTION.GLASS;
         vel.y *= PHYSICS.FRICTION.GLASS;
         vel.z *= PHYSICS.FRICTION.GLASS;
-        push(events, 'glass');
+        wallHit(ball, 'glass', events);
       } else {
         const speed = Math.hypot(vel.x, vel.y, vel.z);
-        const n = PHYSICS.FENCE_NOISE * speed;
+        const n = ball.predict ? 0 : PHYSICS.FENCE_NOISE * speed;
         vel.x = -vel.x * PHYSICS.RESTITUTION.FENCE;
         vel.y = vel.y * PHYSICS.FRICTION.FENCE + (Math.random() - 0.5) * n;
         vel.z = vel.z * PHYSICS.FRICTION.FENCE + (Math.random() - 0.5) * n;
-        push(events, 'fence');
+        wallHit(ball, 'fence', events);
       }
     }
   }
@@ -95,7 +117,7 @@ function subStep(ball, h, events) {
     vel.z = -vel.z * PHYSICS.RESTITUTION.GLASS;
     vel.x *= PHYSICS.FRICTION.GLASS;
     vel.y *= PHYSICS.FRICTION.GLASS;
-    push(events, 'glass');
+    wallHit(ball, 'glass', events);
   }
 
   if (Math.abs(pos.x) > HALF_WIDTH || Math.abs(pos.z) > HALF_LENGTH) {
@@ -111,4 +133,25 @@ export function stepBall(ball, dt) {
     subStep(ball, h, events);
   }
   return events;
+}
+
+export function predictTrajectory(ball, horizon, dt = 1 / 60) {
+  const sim = { ...ball, pos: { ...ball.pos }, vel: { ...ball.vel }, predict: true };
+  const samples = [];
+  for (let t = dt; t <= horizon && sim.active; t += dt) {
+    const events = stepBall(sim, dt);
+    samples.push({
+      t,
+      x: sim.pos.x,
+      y: sim.pos.y,
+      z: sim.pos.z,
+      vz: sim.vel.z,
+      bounces: sim.bounces,
+      walls: sim.walls,
+      wall: sim.lastWall,
+      events,
+      active: sim.active,
+    });
+  }
+  return samples;
 }

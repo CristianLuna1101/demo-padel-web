@@ -1,5 +1,5 @@
 import { PHYSICS, PLAYER } from '../config/constants.js';
-import { stepBall } from '../physics/PhysicsEngine.js';
+import { predictTrajectory, resetContacts } from '../physics/PhysicsEngine.js';
 
 const BOUNDS = { X_MIN: -4.5, X_MAX: 4.5, Z_MIN: -9.4, Z_MAX: -0.8 };
 const TARGET = { X_MIN: -4.0, X_MAX: 4.0, Z_MIN: 4.5, Z_MAX: 8.8 };
@@ -10,7 +10,9 @@ const REACH = 0.9;
 const NET_CLEARANCE = 0.95 + PHYSICS.BALL_RADIUS;
 const SWING_TIME = 0.25;
 const COOLDOWN = 0.4;
-const PREDICT = { DT: 1 / 60, HORIZON: 2.5, REFRESH: 0.1, Y_MIN: 0.25, Y_MAX: 1.5 };
+const PREDICT = { DT: 1 / 60, HORIZON: 3.2, REFRESH: 0.1, Y_MIN: 0.25, Y_MAX: 1.5 };
+const SCORE = { IDEAL_Y: 1.0, HEIGHT: 1.0, TIME: 0.12, CORNER_Z: -9.2, CORNER: 0.6, FENCE: 0.5, BACK_GLASS: 0.15 };
+const WALL_LOB_BONUS = 0.2;
 const FLAT_SPEED = { MIN: 13, MAX: 19, FLOOR: 3 };
 const LOB_TIME = { MIN: 1.7, MAX: 2.0 };
 const NET_RUSH_Z = 3.5;
@@ -18,9 +20,9 @@ const LOB_CHANCE = 0.6;
 const MISS_TARGET = { NET_Z_MIN: 0.6, NET_Z_MAX: 1.6, NET_SPEED: 20, LONG_Z_MIN: 10.6, LONG_Z_MAX: 11.6, WIDE_X: 5.6 };
 
 export const DIFFICULTY = {
-  easy: { label: 'Fácil', reaction: 0.45, speed: 0.72, readError: 0.9, aimError: 1.1, whiffChance: 0.16, errorChance: 0.2, power: 0.78, lobChance: 0.35 },
-  medium: { label: 'Medio', reaction: 0.25, speed: 0.88, readError: 0.45, aimError: 0.6, whiffChance: 0.07, errorChance: 0.1, power: 0.9, lobChance: 0.5 },
-  hard: { label: 'Difícil', reaction: 0.12, speed: 1.0, readError: 0.15, aimError: 0.25, whiffChance: 0.02, errorChance: 0.04, power: 1.0, lobChance: 0.6 },
+  easy: { label: 'Fácil', reaction: 0.45, speed: 0.72, readError: 0.9, wallRead: 0.9, leaveSense: 0.3, aimError: 1.1, whiffChance: 0.16, errorChance: 0.2, power: 0.78, lobChance: 0.35 },
+  medium: { label: 'Medio', reaction: 0.25, speed: 0.88, readError: 0.45, wallRead: 0.45, leaveSense: 0.7, aimError: 0.6, whiffChance: 0.07, errorChance: 0.1, power: 0.9, lobChance: 0.5 },
+  hard: { label: 'Difícil', reaction: 0.12, speed: 1.0, readError: 0.15, wallRead: 0.12, leaveSense: 0.95, aimError: 0.25, whiffChance: 0.02, errorChance: 0.04, power: 1.0, lobChance: 0.6 },
 };
 export const DIFFICULTY_KEYS = ['easy', 'medium', 'hard'];
 
@@ -54,6 +56,9 @@ export class AIController {
     this.wasIncoming = false;
     this.reactionTimer = 0;
     this.readOffset = { x: 0, z: 0 };
+    this.wallOffset = { x: 0, z: 0 };
+    this.plan = null;
+    this.leaving = false;
     this.willWhiff = false;
     this.ballDone = false;
   }
@@ -75,12 +80,15 @@ export class AIController {
 
     const incoming = ball.active && (ball.vel.z < 0 || ball.pos.z < 0) && ball.lastHitBy !== 'ai';
 
-    if (incoming && !this.wasIncoming) this.#onNewBall();
+    if (incoming && !this.wasIncoming) this.#onNewBall(ball);
     this.wasIncoming = incoming;
     this.reactionTimer = Math.max(0, this.reactionTimer - dt);
 
     if (incoming && this.reactionTimer > 0) {
       // Todavía no ha "leído" la bola: se queda quieto.
+    } else if (incoming && this.leaving) {
+      this.moveTarget.x = HOME.x;
+      this.moveTarget.z = HOME.z;
     } else if (incoming) {
       if (this.predictTimer <= 0) {
         this.#predictIntercept(ball);
@@ -89,7 +97,8 @@ export class AIController {
       if (this.swingTimer <= 0) this.shotSide = ball.pos.x > this.pos.x ? 'backhand' : 'forehand';
 
       const dist = Math.hypot(ball.pos.x - this.pos.x, ball.pos.y - HIT_CENTER_Y, ball.pos.z - this.pos.z);
-      if (dist <= HIT_RADIUS && ball.pos.z < 0 && this.cooldown <= 0 && !this.ballDone) {
+      const planReady = !this.plan || (ball.walls >= this.plan.walls && ball.bounces >= this.plan.bounces);
+      if (dist <= HIT_RADIUS && ball.pos.z < 0 && this.cooldown <= 0 && !this.ballDone && !this.leaving && planReady) {
         this.ballDone = true;
         if (this.willWhiff) {
           this.swingTimer = SWING_TIME;
@@ -108,50 +117,63 @@ export class AIController {
     return false;
   }
 
-  #onNewBall() {
-    const { reaction, readError, whiffChance } = this.skill;
+  #onNewBall(ball) {
+    const { reaction, readError, wallRead, leaveSense, whiffChance } = this.skill;
     this.reactionTimer = reaction * rand(0.8, 1.2);
     this.readOffset.x = gauss() * readError;
     this.readOffset.z = gauss() * readError;
+    this.wallOffset.x = gauss() * wallRead;
+    this.wallOffset.z = gauss() * wallRead;
     this.willWhiff = Math.random() < whiffChance;
+    this.leaving = AIController.#isLosingShot(ball) && Math.random() < leaveSense;
+    this.plan = null;
     this.ballDone = false;
     this.predictTimer = 0;
   }
 
-  #predictIntercept(ball) {
-    const sim = { ...ball, pos: { ...ball.pos }, vel: { ...ball.vel } };
-    let fallback = null;
-    for (let t = PREDICT.DT; t <= PREDICT.HORIZON && sim.active; t += PREDICT.DT) {
-      stepBall(sim, PREDICT.DT);
-      const { x, y, z } = sim.pos;
-      if (z > BOUNDS.Z_MAX) continue;
-      const tx = clamp(x, BOUNDS.X_MIN, BOUNDS.X_MAX);
-      const tz = clamp(z, BOUNDS.Z_MIN, BOUNDS.Z_MAX);
-      if (y < PREDICT.Y_MIN || y > PREDICT.Y_MAX) continue;
-      fallback ??= { x: tx, z: tz };
-      const travel = Math.hypot(tx - this.pos.x, tz - this.pos.z) - REACH;
-      if (travel <= this.speed * t) {
-        this.moveTarget.x = tx;
-        this.moveTarget.z = tz;
-        this.#applyReadError();
-        return;
-      }
+  // Bola que irá directa a nuestra pared o fuera sin botar: el punto es nuestro si no la tocamos.
+  static #isLosingShot(ball) {
+    if (ball.bounces > 0) return false;
+    for (const s of predictTrajectory(ball, PREDICT.HORIZON, PREDICT.DT)) {
+      if (s.events.includes('net') || s.bounces > 0) return false;
+      if (!s.active || (s.walls > ball.walls && s.wall.side < 0)) return true;
     }
-    if (fallback) {
-      Object.assign(this.moveTarget, fallback);
-      this.#applyReadError();
-    }
+    return false;
   }
 
-  #applyReadError() {
-    this.moveTarget.x = clamp(this.moveTarget.x + this.readOffset.x, BOUNDS.X_MIN, BOUNDS.X_MAX);
-    this.moveTarget.z = clamp(this.moveTarget.z + this.readOffset.z, BOUNDS.Z_MIN, BOUNDS.Z_MAX);
+  #predictIntercept(ball) {
+    let best = null;
+    let fallback = null;
+    for (const s of predictTrajectory(ball, PREDICT.HORIZON, PREDICT.DT)) {
+      if (s.z > BOUNDS.Z_MAX || s.bounces >= 2) continue;
+      if (s.bounces === 0 && s.walls > ball.walls && s.wall.side < 0) break;
+      if (s.y < PREDICT.Y_MIN || s.y > PREDICT.Y_MAX) continue;
+      const tx = clamp(s.x, BOUNDS.X_MIN, BOUNDS.X_MAX);
+      const tz = clamp(s.z, BOUNDS.Z_MIN, BOUNDS.Z_MAX);
+      const walls = s.walls - ball.walls;
+      const cand = { x: tx, z: tz, bounces: s.bounces, walls: s.walls, wallPlay: walls > 0 };
+      fallback ??= cand;
+      const travel = Math.hypot(tx - this.pos.x, tz - this.pos.z) - REACH;
+      if (travel > this.speed * Math.max(0, s.t - this.reactionTimer)) continue;
+      const score =
+        Math.abs(s.y - SCORE.IDEAL_Y) * SCORE.HEIGHT +
+        s.t * SCORE.TIME +
+        (s.z < SCORE.CORNER_Z ? SCORE.CORNER : 0) +
+        (walls > 0 ? walls * (s.wall.type === 'fence' ? SCORE.FENCE : SCORE.BACK_GLASS) : 0);
+      if (!best || score < best.score) best = { ...cand, score };
+    }
+    this.plan = best ?? fallback;
+    if (!this.plan) return;
+    const off = this.plan.wallPlay ? 1 : 0;
+    this.moveTarget.x = clamp(this.plan.x + this.readOffset.x + this.wallOffset.x * off, BOUNDS.X_MIN, BOUNDS.X_MAX);
+    this.moveTarget.z = clamp(this.plan.z + this.readOffset.z + this.wallOffset.z * off, BOUNDS.Z_MIN, BOUNDS.Z_MAX);
   }
 
   #hit(ball, opponentPos) {
     const from = ball.pos;
     const { aimError, errorChance, power, lobChance } = this.skill;
-    const lob = opponentPos && opponentPos.z < NET_RUSH_Z && Math.random() < lobChance;
+    const wallBonus = ball.walls > 0 ? WALL_LOB_BONUS : 0;
+    const lob = opponentPos && opponentPos.z < NET_RUSH_Z && Math.random() < lobChance + wallBonus;
     const crossCourt = Math.random() < 0.55;
     const side = Math.sign(from.x) || (Math.random() < 0.5 ? -1 : 1);
     const target = {
@@ -188,7 +210,7 @@ export class AIController {
     }
 
     Object.assign(ball.vel, shot.vel);
-    ball.bounces = 0;
+    resetContacts(ball);
     ball.lastHitBy = 'ai';
     this.aimPos.x = target.x;
     this.aimPos.z = target.z;

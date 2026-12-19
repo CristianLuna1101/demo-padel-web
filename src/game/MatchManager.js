@@ -1,4 +1,5 @@
 import { PHYSICS } from '../config/constants.js';
+import { resetContacts } from '../physics/PhysicsEngine.js';
 
 const POINT_LABELS = ['0', '15', '30', '40'];
 const SERVE_Z = 7.4;
@@ -83,7 +84,7 @@ export class MatchManager {
     receiver.pos.z = -s * RECEIVE_Z;
 
     ball.active = false;
-    ball.bounces = 0;
+    resetContacts(ball);
     ball.lastHitBy = null;
     Object.assign(ball.vel, { x: 0, y: 0, z: 0 });
     Object.assign(ball.pos, { x: sx + 0.35 * Math.sign(sx || 1), y: SERVE_HEIGHT, z: s * (SERVE_Z - 0.4) });
@@ -101,7 +102,7 @@ export class MatchManager {
     if (this.state !== 'SERVE_WAIT') return false;
     Object.assign(ball.vel, { x: 0, y: SERVE_DROP_VY, z: 0 });
     ball.active = true;
-    ball.bounces = 0;
+    resetContacts(ball);
     ball.lastHitBy = null;
     this.state = 'SERVE_BOUNCE';
     this.stateTimer = 0;
@@ -130,7 +131,7 @@ export class MatchManager {
     while (!shot.clearsNet && t < 2.5) shot = launchVelocity(ball.pos, target, (t *= 1.1));
 
     Object.assign(ball.vel, shot.vel);
-    ball.bounces = 0;
+    resetContacts(ball);
     ball.lastHitBy = this.server;
     server.swingTimer = SWING_TIME;
     if (server === ai) Object.assign(ai.aimPos, { x: target.x, z: target.z });
@@ -168,27 +169,27 @@ export class MatchManager {
     const hitter = ball.lastHitBy;
     if (!hitter) return;
     const other = rival(hitter);
+    const wall = physEvents.includes('glass') || physEvents.includes('fence') ? ball.lastWall : null;
+    if (playerHit || aiHit) this.serveInPlay = false;
 
     if (this.serveInPlay) {
-      if (ball.bounces === 0 && (physEvents.includes('glass') || physEvents.includes('fence'))) {
-        return this.#endPoint(other, 'Saque a la pared');
-      }
+      if (wall && wall.bounces === 0) return this.#endPoint(other, 'Saque a la pared');
+      if (wall && wall.type === 'fence' && wall.bounces === 1) return this.#endPoint(other, 'Saque a la reja');
       if (physEvents.includes('floor') && ball.bounces === 1) {
-        this.serveInPlay = false;
         const inBox =
           Math.sign(ball.pos.z) === -fieldSign(hitter) &&
           Math.abs(ball.pos.z) <= SERVE_LINE_Z &&
           ball.pos.x * this.serveBoxSign >= -0.05;
         if (!inBox) return this.#endPoint(other, 'Saque fuera');
       }
-      if (!ball.active) return this.#endPoint(other, 'Saque fuera');
+      if (!ball.active && ball.bounces === 0) return this.#endPoint(other, 'Saque fuera');
     }
 
     if (physEvents.includes('net') && Math.sign(ball.vel.z) === fieldSign(hitter)) {
       return this.#endPoint(other, 'Red');
     }
-    if (ball.bounces === 0 && (physEvents.includes('glass') || physEvents.includes('fence'))) {
-      return this.#endPoint(other, physEvents.includes('glass') ? 'Cristal directo' : 'Reja directa');
+    if (wall && wall.bounces === 0 && wall.side !== fieldSign(hitter)) {
+      return this.#endPoint(other, wall.type === 'glass' ? 'Cristal directo' : 'Reja directa');
     }
     if (physEvents.includes('floor')) {
       const landedOn = ball.pos.z > 0 ? 'player' : 'ai';
