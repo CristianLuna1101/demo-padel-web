@@ -140,7 +140,7 @@ export class CourtBuilder {
   }
 
   #buildFences(group) {
-    const { FENCE, HALF_WIDTH } = COURT;
+    const { FENCE, HALF_WIDTH, DOOR } = COURT;
     const len = FENCE.Z_MAX - FENCE.Z_MIN;
     const meshMat = new THREE.MeshBasicMaterial({
       color: COLORS.FENCE,
@@ -148,31 +148,46 @@ export class CourtBuilder {
       transparent: true,
       opacity: 0.55,
     });
-    const meshGeo = new THREE.PlaneGeometry(
-      len,
-      FENCE.HEIGHT,
-      Math.round(len / FENCE.MESH_SIZE),
-      Math.round(FENCE.HEIGHT / FENCE.MESH_SIZE)
-    );
     const frameMat = new THREE.MeshStandardMaterial({ color: COLORS.FRAME, metalness: 0.7, roughness: 0.4 });
     const postGeo = new THREE.BoxGeometry(FENCE.FRAME_SIZE, FENCE.HEIGHT, FENCE.FRAME_SIZE);
     const railGeo = new THREE.BoxGeometry(FENCE.FRAME_SIZE, FENCE.FRAME_SIZE, len);
+    const doorW = DOOR.Z_MAX - DOOR.Z_MIN;
+    const lintelGeo = new THREE.BoxGeometry(FENCE.FRAME_SIZE, FENCE.FRAME_SIZE, doorW);
+    // Reja en tres paños: antes de la puerta, después y encima del dintel.
+    const panels = [
+      { z0: FENCE.Z_MIN, z1: DOOR.Z_MIN, y0: 0 },
+      { z0: DOOR.Z_MAX, z1: FENCE.Z_MAX, y0: 0 },
+      { z0: DOOR.Z_MIN, z1: DOOR.Z_MAX, y0: DOOR.HEIGHT },
+    ].map((p) => {
+      const w = p.z1 - p.z0;
+      const h = FENCE.HEIGHT - p.y0;
+      const geo = new THREE.PlaneGeometry(w, h, Math.round(w / FENCE.MESH_SIZE), Math.round(h / FENCE.MESH_SIZE));
+      return { geo, zc: p.z0 + w / 2, yc: p.y0 + h / 2 };
+    });
 
     for (const sx of [-1, 1]) {
       const x = sx * HALF_WIDTH;
       for (const sz of [-1, 1]) {
         const zc = sz * (FENCE.Z_MIN + len / 2);
 
-        const wire = new THREE.Mesh(meshGeo, meshMat);
-        wire.position.set(x, FENCE.HEIGHT / 2, zc);
-        wire.rotation.y = Math.PI / 2;
-        group.add(wire);
+        for (const p of panels) {
+          const wire = new THREE.Mesh(p.geo, meshMat);
+          wire.position.set(x, p.yc, sz * p.zc);
+          wire.rotation.y = Math.PI / 2;
+          group.add(wire);
+        }
 
         const rail = new THREE.Mesh(railGeo, frameMat);
         rail.position.set(x, FENCE.HEIGHT - FENCE.FRAME_SIZE / 2, zc);
         group.add(rail);
 
-        for (let z = FENCE.Z_MIN; z <= FENCE.Z_MAX; z += 2) {
+        const lintel = new THREE.Mesh(lintelGeo, frameMat);
+        lintel.position.set(x, DOOR.HEIGHT, sz * (DOOR.Z_MIN + doorW / 2));
+        group.add(lintel);
+
+        const postZ = [DOOR.Z_MIN, DOOR.Z_MAX];
+        for (let z = FENCE.Z_MIN; z <= FENCE.Z_MAX; z += 2) postZ.push(z);
+        for (const z of postZ) {
           const post = new THREE.Mesh(postGeo, frameMat);
           post.position.set(x, FENCE.HEIGHT / 2, sz * z);
           group.add(post);

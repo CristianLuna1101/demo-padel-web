@@ -18,6 +18,8 @@ const CAMERA_TARGET = { x: 0, y: 0, z: 1.5 };
 const CAMERA_FOV = 55;
 const MIN_ASPECT = 1.3;
 const CAMERA_FOLLOW_X = 0.3;
+// Fuera de la pista la cámara acompaña más al jugador para no perderlo detrás de la reja.
+const CAMERA_OUT = { START: 4.6, FOLLOW: 0.75, LOOK: 0.3 };
 const AIM_BOUNDS = { X_MIN: -4.8, X_MAX: 4.8, Z_MIN: -9.8, Z_MAX: -0.5 };
 const ASSIST_REFRESH = 0.05;
 const SHOT_LABEL_TIME = 1.2;
@@ -259,12 +261,16 @@ function toggleOrbit() {
 }
 
 function updateGameCamera(dt) {
-  const targetX = player.pos.x * CAMERA_FOLLOW_X;
+  const px = player.pos.x;
+  const over = Math.max(0, Math.abs(px) - CAMERA_OUT.START);
+  const targetX = px * CAMERA_FOLLOW_X + Math.sign(px) * over * CAMERA_OUT.FOLLOW;
   const t = 1 - Math.exp(-6 * dt);
   camera.position.x += (targetX - camera.position.x) * t;
   camera.position.y += (CAMERA_POS.y - camera.position.y) * t;
   camera.position.z += (CAMERA_POS.z - camera.position.z) * t;
-  camLook.set(camera.position.x, CAMERA_TARGET.y, CAMERA_TARGET.z);
+  const cx = camera.position.x;
+  const lookX = cx - Math.sign(cx) * Math.max(0, Math.abs(cx) - CAMERA_OUT.START * CAMERA_FOLLOW_X) * CAMERA_OUT.LOOK;
+  camLook.set(lookX, CAMERA_TARGET.y, CAMERA_TARGET.z);
   camera.lookAt(camLook);
 }
 

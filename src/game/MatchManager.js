@@ -1,5 +1,5 @@
 import { COURT, PHYSICS } from '../config/constants.js';
-import { resetContacts } from '../physics/PhysicsEngine.js';
+import { resetContacts, isOutside } from '../physics/PhysicsEngine.js';
 import { MatchScore } from './Scoring.js';
 
 const SERVE_Z = 7.4;
@@ -192,12 +192,20 @@ export class MatchManager {
     if (!hitter) return;
     const other = rival(hitter);
     const wall = physEvents.includes('glass') || physEvents.includes('fence') ? ball.lastWall : null;
-    if (playerHit || aiHit) this.serveInPlay = false;
+    const outside = isOutside(ball.pos);
+    if (playerHit || aiHit) {
+      this.serveInPlay = false;
+      this.bannerText = '';
+    }
+
+    if (physEvents.includes('exit') && ball.bounces === 0) {
+      return this.#endPoint(other, this.serveInPlay ? 'Saque fuera' : 'Bola fuera');
+    }
 
     if (this.serveInPlay) {
       if (wall && wall.bounces === 0) return this.#endPoint(other, 'Saque a la pared');
       if (wall && wall.type === 'fence' && wall.bounces === 1) return this.#endPoint(other, 'Saque a la reja');
-      if (physEvents.includes('floor') && ball.bounces === 1) {
+      if (physEvents.includes('floor') && ball.bounces === 1 && !outside) {
         const inBox =
           Math.sign(ball.pos.z) === -fieldSign(hitter) &&
           Math.abs(ball.pos.z) <= SERVE_LINE_Z &&
@@ -213,15 +221,23 @@ export class MatchManager {
     if (wall && wall.bounces === 0 && wall.side !== fieldSign(hitter)) {
       return this.#endPoint(other, wall.type === 'glass' ? 'Cristal directo' : 'Reja directa');
     }
+    if (physEvents.includes('floor') && outside) {
+      // Bote fuera de la pista: si es el primero, la bola iba fuera; si ya botó dentro, nadie la devolvió a tiempo.
+      if (ball.bounces === 1) return this.#endPoint(other, 'Bola fuera');
+      return this.#endPoint(hitter, '¡Por 3! Bota fuera de la pista');
+    }
     if (physEvents.includes('floor')) {
       const landedOn = ball.pos.z > 0 ? 'player' : 'ai';
       if (ball.bounces === 1 && landedOn === hitter) return this.#endPoint(other, 'Bote en campo propio');
       if (ball.bounces >= 2) return this.#endPoint(hitter, 'Doble bote');
     }
+    if (physEvents.includes('exit')) {
+      this.bannerText = other === 'player' ? '¡Sale de la pista! Sal por la puerta a por ella' : '¡Sale de la pista!';
+    }
     if (!ball.active) {
       if (ball.bounces === 0) return this.#endPoint(other, 'Bola fuera');
       const lateral = Math.abs(ball.pos.x) > COURT.HALF_WIDTH;
-      return this.#endPoint(hitter, lateral ? '¡Por 3! Sale por el lateral' : '¡Por 4! Sale por el fondo');
+      return this.#endPoint(hitter, lateral ? '¡Por 3! Nadie la alcanza' : '¡Por 4! Sale por el fondo');
     }
   }
 

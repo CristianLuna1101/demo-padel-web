@@ -19,6 +19,7 @@ export const SHOT = {
   remate: { label: 'Remate', speed: [19, 26], depth: [4.5, 8.8], spin: { bounce: 1.12, slide: 1.08 } },
   kill: { label: 'Remate x3/x4', speed: [22, 26, 30], spin: { bounce: 1.15, slide: 1.08 } },
   contrapared: { label: 'Contrapared' },
+  outside: { label: 'Devolución desde fuera', time: [0.5, 3], step: 0.1, depth: [4, 8.5], maxX: 3.8 },
 };
 
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
@@ -117,7 +118,7 @@ function killExitAt(from, vel, spin, side, dt) {
     prevZ = s.z;
     if (s.bounces >= 2) return null;
     if (s.bounces === 1 && s.events.includes('floor') && Math.sign(s.z) !== -side) return null;
-    if (!s.active) {
+    if (!s.active || s.events.includes('exit')) {
       if (s.bounces !== 1 || Math.sign(s.z) !== -side) return null;
       return Math.abs(s.x) > COURT.HALF_WIDTH ? 'x3' : 'x4';
     }
@@ -132,7 +133,7 @@ function contraLanding(from, vel, side) {
   let walls = 0;
   let prevZ = from.z;
   for (const s of predictTrajectory(sim, SIM_HORIZON, SIM_DT)) {
-    if (s.events.includes('net') || !s.active) return null;
+    if (s.events.includes('net') || s.events.includes('exit') || !s.active) return null;
     if (s.walls > walls) {
       walls = s.walls;
       if (s.wall.type === 'fence' || s.wall.side !== side || s.bounces > 0) return null;
@@ -171,6 +172,44 @@ function planContrapared(from, aim, side) {
     if (contraLanding(from, tuned, side)) vel = tuned;
   }
   return { vel, spin: null };
+}
+
+// Bola golpeada desde fuera: tiene que volver a entrar (por la puerta o por encima) y botar en campo rival sin tocar pared.
+function outsideLanding(from, vel, side, dt) {
+  const sim = simBall(from, vel, null);
+  for (const s of predictTrajectory(sim, SIM_HORIZON, dt)) {
+    if (s.events.includes('net') || s.walls > 0 || !s.active) return null;
+    if (s.bounces > 0) {
+      const inside = Math.abs(s.x) < COURT.HALF_WIDTH - 0.1 && Math.abs(s.z) < COURT.HALF_LENGTH - 0.1;
+      return inside && Math.sign(s.z) === -side ? { x: s.x, z: s.z } : null;
+    }
+  }
+  return null;
+}
+
+// Devuelve null si la bola está dentro de la pista. type 'lob' prefiere la trayectoria más alta posible.
+export function planOutsideReturn(from, aim, power, side, type = 'flat') {
+  if (Math.abs(from.x) <= COURT.HALF_WIDTH) return null;
+  const cfg = SHOT.outside;
+  const depth = clamp(Math.abs(aim.z), cfg.depth[0], cfg.depth[1]);
+  const xs = [clamp(aim.x, -cfg.maxX, cfg.maxX), 0, -Math.sign(from.x) * 2];
+  const times = [];
+  for (let t = cfg.time[0]; t <= cfg.time[1] + 1e-6; t += cfg.step) times.push(t);
+  if (type === 'lob') times.reverse();
+  const depths = [depth, lerp(depth, 6.5, 0.5), 6.5];
+  for (const x of xs) {
+    for (const d of depths) {
+      const target = { x, y: 0, z: -side * d };
+      for (const t of times) {
+        const vel = solveFlight(from, target, t).vel;
+        if (outsideLanding(from, vel, side, SIM_DT) && outsideLanding(from, vel, side, SIM_DT_COARSE)) {
+          return { type: 'outside', vel, spin: null };
+        }
+      }
+    }
+  }
+  const target = { x: xs[0], y: 0, z: -side * depth };
+  return { type: 'outside', vel: solveFlight(from, target, lerp(1.6, 2.4, clamp(power, 0, 1))).vel, spin: null };
 }
 
 // Devuelve { type, vel, spin } listo para aplicar a la bola. power ∈ [0, 1].

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 const RING = { INNER: 0.18, OUTER: 0.26, SEGMENTS: 32, Y: 0.01 };
 const BOUNCE_COLOR = 0xffffff;
-const WALL_COLOR = { glass: 0x38e1ff, fence: 0xffb347 };
+const WALL_COLOR = { glass: 0x38e1ff, fence: 0xffb347, out: 0xff5ccf };
 const GHOST_RADIUS = 0.08;
 
 function ring(color) {

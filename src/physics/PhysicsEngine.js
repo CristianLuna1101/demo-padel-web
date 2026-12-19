@@ -2,7 +2,7 @@ import { COURT, PHYSICS } from '../config/constants.js';
 
 const REST_VY = 0.4;
 const NO_SPIN = { bounce: 1, slide: 1 };
-const { HALF_WIDTH, HALF_LENGTH, NET, GLASS, FENCE } = COURT;
+const { HALF_WIDTH, HALF_LENGTH, NET, GLASS, FENCE, DOOR, OUTSIDE } = COURT;
 
 export function createBallState() {
   return {
@@ -28,6 +28,30 @@ function sideWallHeight(absZ) {
   if (absZ >= GLASS.SIDE_TALL.Z_MIN) return GLASS.SIDE_TALL.HEIGHT;
   if (absZ >= GLASS.SIDE_LOW.Z_MIN) return GLASS.SIDE_LOW.HEIGHT;
   return FENCE.HEIGHT;
+}
+
+// La bola cabe por el hueco de la puerta (sin tocar el marco ni el dintel).
+export function inDoorway(absZ, y, r = PHYSICS.BALL_RADIUS) {
+  return absZ >= DOOR.Z_MIN + r && absZ <= DOOR.Z_MAX - r && y + r < DOOR.HEIGHT;
+}
+
+export const isOutside = (pos) => Math.abs(pos.x) > HALF_WIDTH;
+
+function sideWallBounce(ball, events) {
+  const { vel } = ball;
+  if (Math.abs(ball.pos.z) >= FENCE.Z_MAX) {
+    vel.x = -vel.x * PHYSICS.RESTITUTION.GLASS;
+    vel.y *= PHYSICS.FRICTION.GLASS;
+    vel.z *= PHYSICS.FRICTION.GLASS;
+    wallHit(ball, 'glass', events);
+    return;
+  }
+  const speed = Math.hypot(vel.x, vel.y, vel.z);
+  const n = ball.predict ? 0 : PHYSICS.FENCE_NOISE * speed;
+  vel.x = -vel.x * PHYSICS.RESTITUTION.FENCE;
+  vel.y = vel.y * PHYSICS.FRICTION.FENCE + (Math.random() - 0.5) * n;
+  vel.z = vel.z * PHYSICS.FRICTION.FENCE + (Math.random() - 0.5) * n;
+  wallHit(ball, 'fence', events);
 }
 
 function push(events, evt) {
@@ -89,7 +113,7 @@ function subStep(ball, h, events) {
   }
 
   const crossedNet = (prevZ - NET.Z) * (pos.z - NET.Z) <= 0 && prevZ !== pos.z;
-  if (crossedNet && pos.y - r <= netHeightAt(pos.x)) {
+  if (crossedNet && Math.abs(pos.x) <= HALF_WIDTH && pos.y - r <= netHeightAt(pos.x)) {
     const side = Math.sign(prevZ - NET.Z) || 1;
     pos.z = NET.Z + side * r;
     vel.z = -vel.z * PHYSICS.RESTITUTION.NET;
@@ -99,26 +123,37 @@ function subStep(ball, h, events) {
   }
 
   const absZ = Math.abs(pos.z);
-  if (Math.abs(pos.x) >= HALF_WIDTH - r && Math.sign(vel.x) === Math.sign(pos.x)) {
-    if (Math.abs(prevX) <= HALF_WIDTH && pos.y <= sideWallHeight(absZ)) {
-      pos.x = Math.sign(pos.x) * (HALF_WIDTH - r);
-      if (absZ >= FENCE.Z_MAX) {
-        vel.x = -vel.x * PHYSICS.RESTITUTION.GLASS;
-        vel.y *= PHYSICS.FRICTION.GLASS;
-        vel.z *= PHYSICS.FRICTION.GLASS;
-        wallHit(ball, 'glass', events);
-      } else {
-        const speed = Math.hypot(vel.x, vel.y, vel.z);
-        const n = ball.predict ? 0 : PHYSICS.FENCE_NOISE * speed;
-        vel.x = -vel.x * PHYSICS.RESTITUTION.FENCE;
-        vel.y = vel.y * PHYSICS.FRICTION.FENCE + (Math.random() - 0.5) * n;
-        vel.z = vel.z * PHYSICS.FRICTION.FENCE + (Math.random() - 0.5) * n;
-        wallHit(ball, 'fence', events);
-      }
+  const apx = Math.abs(prevX);
+  // z donde la trayectoria corta el plano del lateral: decide si pasa por la puerta, por encima o choca.
+  const wallSolid = (side) => {
+    const f = pos.x !== prevX ? Math.min(1, Math.max(0, (side * HALF_WIDTH - prevX) / (pos.x - prevX))) : 1;
+    const zc = Math.abs(prevZ + (pos.z - prevZ) * f);
+    return zc <= HALF_LENGTH + r && pos.y <= sideWallHeight(Math.min(zc, HALF_LENGTH)) && !inDoorway(zc, pos.y, r);
+  };
+  if (apx <= HALF_WIDTH) {
+    const side = Math.sign(pos.x);
+    if (Math.abs(pos.x) >= HALF_WIDTH - r && Math.sign(vel.x) === side && wallSolid(side)) {
+      pos.x = side * (HALF_WIDTH - r);
+      sideWallBounce(ball, events);
+    }
+  } else {
+    // Bola por fuera de la pista: la cara exterior de cristal y reja también es sólida.
+    const side = Math.sign(prevX);
+    if (side * pos.x <= HALF_WIDTH + r && side * vel.x < 0 && wallSolid(side)) {
+      pos.x = side * (HALF_WIDTH + r);
+      sideWallBounce(ball, events);
     }
   }
+  if (Math.abs(prevX) <= HALF_WIDTH && Math.abs(pos.x) > HALF_WIDTH) push(events, 'exit');
+  else if (Math.abs(prevX) > HALF_WIDTH && Math.abs(pos.x) <= HALF_WIDTH) push(events, 'enter');
 
-  if (absZ >= HALF_LENGTH - r && Math.sign(vel.z) === Math.sign(pos.z) && Math.abs(prevZ) <= HALF_LENGTH && pos.y <= GLASS.BACK.HEIGHT) {
+  if (
+    Math.abs(pos.x) <= HALF_WIDTH &&
+    absZ >= HALF_LENGTH - r &&
+    Math.sign(vel.z) === Math.sign(pos.z) &&
+    Math.abs(prevZ) <= HALF_LENGTH &&
+    pos.y <= GLASS.BACK.HEIGHT
+  ) {
     pos.z = Math.sign(pos.z) * (HALF_LENGTH - r);
     vel.z = -vel.z * PHYSICS.RESTITUTION.GLASS;
     vel.x *= PHYSICS.FRICTION.GLASS;
@@ -126,7 +161,7 @@ function subStep(ball, h, events) {
     wallHit(ball, 'glass', events);
   }
 
-  if (Math.abs(pos.x) > HALF_WIDTH || Math.abs(pos.z) > HALF_LENGTH) {
+  if (Math.abs(pos.x) > HALF_WIDTH + OUTSIDE.BALL_LIMIT || Math.abs(pos.z) > HALF_LENGTH) {
     ball.active = false;
   }
 }

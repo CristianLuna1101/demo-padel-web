@@ -20,6 +20,7 @@
 ## 4. Coordenadas & Estado Compartido
 - **Ejes (Metros):** X `[-5, +5]` (ancho), Y `[0, 4]` (alto), Z `[-10, +10]` (largo). Red en `Z = 0` (alto `0.88` centro / `0.92` postes).
 - **Paredes Laterales (`X = ±5`):** Cristal 4m en `|Z| ∈ [8, 10]`, Cristal 3m en `|Z| ∈ [6, 8]`, Reja 3m en `|Z| ∈ [0, 6]`. Fondos (`Z = ±10`): Cristal 4m.
+- **Puertas:** hueco en la reja de cada lateral y campo, `|Z| ∈ [2.45, 3.5]`, alto `2 m` (`COURT.DOOR`). Tras botar en campo rival la bola puede salir por la puerta o por encima: el rival puede salir por la puerta y devolverla antes de que bote fuera (zona exterior hasta `|X| = 9`; `src/game/CourtBounds.js`).
 - **Zonas:** Humano en `Z > 0` | IA en `Z < 0`.
 - **Objeto `ball`:** `{ pos: {x, y, z}, vel: {x, y, z}, radius: 0.0335, bounces: 0, lastHitBy: 'player'|'ai'|null, active: true }`.
 

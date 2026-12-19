@@ -1,8 +1,11 @@
-import { PLAYER } from '../config/constants.js';
+import { COURT, PLAYER } from '../config/constants.js';
 import { predictTrajectory, resetContacts } from '../physics/PhysicsEngine.js';
-import { planShot, solveFlight, OVERHEAD_Y, KILL, SHOT } from '../game/ShotPlanner.js';
+import { planShot, planOutsideReturn, solveFlight, OVERHEAD_Y, KILL, SHOT } from '../game/ShotPlanner.js';
+import { constrainMove, nextWaypoint, pathLength, canReachAcross, isHittableBy, regionOf, outsideZRange, OUT_MAX_X } from '../game/CourtBounds.js';
 
 const BOUNDS = { X_MIN: -4.5, X_MAX: 4.5, Z_MIN: -9.4, Z_MAX: -0.8 };
+const Z_RANGE = [BOUNDS.Z_MIN, BOUNDS.Z_MAX];
+const OUT_Z_RANGE = outsideZRange(-1, Z_RANGE);
 const TARGET = { X_MIN: -4.0, X_MAX: 4.0, Z_MIN: 4.5, Z_MAX: 8.8 };
 const HOME = { x: 0, z: -7.5 };
 const HIT_CENTER_Y = 1.0;
@@ -11,7 +14,7 @@ const REACH = 0.9;
 const SWING_TIME = 0.25;
 const COOLDOWN = 0.4;
 const PREDICT = { DT: 1 / 60, HORIZON: 3.2, REFRESH: 0.1, Y_MIN: 0.25, Y_MAX: 1.5, OVERHEAD_MAX: 2.5 };
-const SCORE = { IDEAL_Y: 1.0, HEIGHT: 1.0, TIME: 0.12, CORNER_Z: -9.2, CORNER: 0.6, FENCE: 0.5, BACK_GLASS: 0.15 };
+const SCORE = { IDEAL_Y: 1.0, HEIGHT: 1.0, TIME: 0.12, CORNER_Z: -9.2, CORNER: 0.6, FENCE: 0.5, BACK_GLASS: 0.15, OUTSIDE: 0.4 };
 const WALL_LOB_BONUS = 0.2;
 const FLAT_SPEED = { MIN: 13, MAX: 19 };
 const OVERHEAD_SCORE = 0.25;
@@ -23,9 +26,9 @@ const LOB_CHANCE = 0.6;
 const MISS_TARGET = { NET_Z_MIN: 0.6, NET_Z_MAX: 1.6, NET_SPEED: 20, LONG_Z_MIN: 10.6, LONG_Z_MAX: 11.6, WIDE_X: 5.6 };
 
 export const DIFFICULTY = {
-  easy: { label: 'Fácil', reaction: 0.45, speed: 0.72, readError: 0.9, wallRead: 0.9, leaveSense: 0.3, aimError: 1.1, whiffChance: 0.16, errorChance: 0.2, power: 0.78, lobChance: 0.35, overhead: 0.2, smashChance: 0.2, killChance: 0, dropChance: 0.04, contraChance: 0 },
-  medium: { label: 'Medio', reaction: 0.25, speed: 0.88, readError: 0.45, wallRead: 0.45, leaveSense: 0.7, aimError: 0.6, whiffChance: 0.07, errorChance: 0.1, power: 0.9, lobChance: 0.5, overhead: 0.6, smashChance: 0.4, killChance: 0.3, dropChance: 0.1, contraChance: 0.3 },
-  hard: { label: 'Difícil', reaction: 0.12, speed: 1.0, readError: 0.15, wallRead: 0.12, leaveSense: 0.95, aimError: 0.25, whiffChance: 0.02, errorChance: 0.04, power: 1.0, lobChance: 0.6, overhead: 0.9, smashChance: 0.55, killChance: 0.7, dropChance: 0.18, contraChance: 0.6 },
+  easy: { label: 'Fácil', reaction: 0.45, speed: 0.72, readError: 0.9, wallRead: 0.9, leaveSense: 0.3, aimError: 1.1, whiffChance: 0.16, errorChance: 0.2, power: 0.78, lobChance: 0.35, overhead: 0.2, smashChance: 0.2, killChance: 0, dropChance: 0.04, contraChance: 0, goesOut: false },
+  medium: { label: 'Medio', reaction: 0.25, speed: 0.88, readError: 0.45, wallRead: 0.45, leaveSense: 0.7, aimError: 0.6, whiffChance: 0.07, errorChance: 0.1, power: 0.9, lobChance: 0.5, overhead: 0.6, smashChance: 0.4, killChance: 0.3, dropChance: 0.1, contraChance: 0.3, goesOut: true },
+  hard: { label: 'Difícil', reaction: 0.12, speed: 1.0, readError: 0.15, wallRead: 0.12, leaveSense: 0.95, aimError: 0.25, whiffChance: 0.02, errorChance: 0.04, power: 1.0, lobChance: 0.6, overhead: 0.9, smashChance: 0.55, killChance: 0.7, dropChance: 0.18, contraChance: 0.6, goesOut: true },
 };
 export const DIFFICULTY_KEYS = ['easy', 'medium', 'hard'];
 
@@ -71,7 +74,7 @@ export class AIController {
     this.cooldown = Math.max(0, this.cooldown - dt);
     this.predictTimer -= dt;
 
-    const incoming = ball.active && (ball.vel.z < 0 || ball.pos.z < 0) && ball.lastHitBy !== 'ai';
+    const incoming = ball.active && (ball.vel.z < 0 || ball.pos.z < 0 || (regionOf(ball.pos.x) !== 0 && ball.bounces >= 1)) && ball.lastHitBy !== 'ai';
 
     if (incoming && !this.wasIncoming) this.#onNewBall(ball);
     this.wasIncoming = incoming;
@@ -91,7 +94,7 @@ export class AIController {
 
       const dist = Math.hypot(ball.pos.x - this.pos.x, ball.pos.y - HIT_CENTER_Y, ball.pos.z - this.pos.z);
       const planReady = !this.plan || (ball.walls >= this.plan.walls && ball.bounces >= this.plan.bounces);
-      if (dist <= HIT_RADIUS && ball.pos.z < 0 && this.cooldown <= 0 && !this.ballDone && !this.leaving && planReady) {
+      if (dist <= HIT_RADIUS && isHittableBy(ball, -1) && canReachAcross(this.pos.x, ball) && this.cooldown <= 0 && !this.ballDone && !this.leaving && planReady) {
         this.ballDone = true;
         if (this.willWhiff) {
           this.swingTimer = SWING_TIME;
@@ -130,7 +133,7 @@ export class AIController {
     if (ball.bounces > 0) return false;
     for (const s of predictTrajectory(ball, PREDICT.HORIZON, PREDICT.DT)) {
       if (s.events.includes('net') || s.bounces > 0) return false;
-      if (!s.active || (s.walls > ball.walls && s.wall.side < 0)) return true;
+      if (!s.active || s.events.includes('exit') || (s.walls > ball.walls && s.wall.side < 0)) return true;
     }
     return false;
   }
@@ -139,32 +142,37 @@ export class AIController {
     let best = null;
     let fallback = null;
     for (const s of predictTrajectory(ball, PREDICT.HORIZON, PREDICT.DT)) {
-      if (s.z > BOUNDS.Z_MAX || s.bounces >= 2) continue;
+      const out = regionOf(s.x) !== 0;
+      if (s.bounces >= 2 || s.z > (out ? OUT_Z_RANGE[1] : BOUNDS.Z_MAX)) continue;
       if (s.bounces === 0 && s.walls > ball.walls && s.wall.side < 0) break;
+      if (out && (!this.skill.goesOut || s.bounces === 0)) continue;
       const overhead = s.y > PREDICT.Y_MAX;
       if (s.y < PREDICT.Y_MIN || s.y > PREDICT.OVERHEAD_MAX || (overhead && this.skill.overhead <= 0)) continue;
-      const tx = clamp(s.x, BOUNDS.X_MIN, BOUNDS.X_MAX);
-      const tz = clamp(s.z, BOUNDS.Z_MIN, BOUNDS.Z_MAX);
+      const tx = out ? Math.sign(s.x) * clamp(Math.abs(s.x) + 0.3, 0, OUT_MAX_X) : clamp(s.x, BOUNDS.X_MIN, BOUNDS.X_MAX);
+      const tz = out ? clamp(s.z, OUT_Z_RANGE[0], OUT_Z_RANGE[1]) : clamp(s.z, BOUNDS.Z_MIN, BOUNDS.Z_MAX);
       const walls = s.walls - ball.walls;
       const contra = this.wantsContra && s.bounces >= 1 && walls === 0 && s.vz < 0 && s.z < CONTRA.PLAN_Z && s.y <= CONTRA.MAX_Y;
-      const cand = { x: tx, z: tz, bounces: s.bounces, walls: s.walls, wallPlay: walls > 0, contra };
+      const cand = { x: tx, z: tz, bounces: s.bounces, walls: s.walls, wallPlay: walls > 0, contra, out };
       fallback ??= cand;
-      const travel = Math.hypot(tx - this.pos.x, tz - this.pos.z) - REACH;
+      const travel = pathLength(this.pos, cand, -1) - REACH;
       if (travel > this.speed * Math.max(0, s.t - this.reactionTimer)) continue;
       const heightCost = overhead ? OVERHEAD_SCORE + (1 - this.skill.overhead) * 1.5 : Math.abs(s.y - SCORE.IDEAL_Y) * SCORE.HEIGHT;
       const score =
         heightCost +
         s.t * SCORE.TIME +
         (s.z < SCORE.CORNER_Z ? SCORE.CORNER : 0) +
-        (walls > 0 ? walls * (s.wall.type === 'fence' ? SCORE.FENCE : SCORE.BACK_GLASS) : 0) -
+        (walls > 0 ? walls * (s.wall.type === 'fence' ? SCORE.FENCE : SCORE.BACK_GLASS) : 0) +
+        (out ? SCORE.OUTSIDE : 0) -
         (contra ? CONTRA.BONUS : 0);
       if (!best || score < best.score) best = { ...cand, score };
     }
     this.plan = best ?? fallback;
     if (!this.plan) return;
-    const off = this.plan.wallPlay ? 1 : 0;
-    this.moveTarget.x = clamp(this.plan.x + this.readOffset.x + this.wallOffset.x * off, BOUNDS.X_MIN, BOUNDS.X_MAX);
-    this.moveTarget.z = clamp(this.plan.z + this.readOffset.z + this.wallOffset.z * off, BOUNDS.Z_MIN, BOUNDS.Z_MAX);
+    const off = this.plan.wallPlay || this.plan.out ? 1 : 0;
+    const x = this.plan.x + this.readOffset.x + this.wallOffset.x * off;
+    this.moveTarget.x = this.plan.out ? Math.sign(this.plan.x) * clamp(Math.abs(x), COURT.HALF_WIDTH + 0.5, OUT_MAX_X) : clamp(x, BOUNDS.X_MIN, BOUNDS.X_MAX);
+    const zr = this.plan.out ? OUT_Z_RANGE : Z_RANGE;
+    this.moveTarget.z = clamp(this.plan.z + this.readOffset.z + this.wallOffset.z * off, zr[0], zr[1]);
   }
 
   #chooseShot(ball, opponentPos) {
@@ -207,9 +215,12 @@ export class AIController {
     target.x += gauss() * aimError;
     target.z += gauss() * aimError;
 
-    const error = Math.random() < errorChance ? (Math.random() < 0.5 ? 'net' : 'out') : null;
+    const outside = planOutsideReturn(from, target, this.#shotPower('flat'), -1, Math.random() < 0.5 ? 'lob' : 'flat');
+    const error = !outside && Math.random() < errorChance ? (Math.random() < 0.5 ? 'net' : 'out') : null;
     let shot;
-    if (error === 'net') {
+    if (outside) {
+      shot = outside;
+    } else if (error === 'net') {
       const netTarget = { x: target.x, y: 0, z: rand(MISS_TARGET.NET_Z_MIN, MISS_TARGET.NET_Z_MAX) };
       const dist = Math.hypot(netTarget.x - from.x, netTarget.z - from.z);
       shot = { type, vel: solveFlight(from, netTarget, dist / MISS_TARGET.NET_SPEED).vel, spin: null };
@@ -237,15 +248,18 @@ export class AIController {
   }
 
   #moveTowards(target, dt) {
-    const dx = target.x - this.pos.x;
-    const dz = target.z - this.pos.z;
-    const d = Math.hypot(dx, dz);
-    if (d > 1e-3) {
-      const step = Math.min(d, this.speed * dt);
-      this.pos.x += (dx / d) * step;
-      this.pos.z += (dz / d) * step;
+    let budget = this.speed * dt;
+    for (let i = 0; i < 3 && budget > 1e-4; i++) {
+      const wp = nextWaypoint(this.pos, target, -1);
+      const dx = wp.x - this.pos.x;
+      const dz = wp.z - this.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d <= 1e-3) break;
+      const step = Math.min(d, budget);
+      budget -= step;
+      const next = { x: this.pos.x + (dx / d) * step, z: this.pos.z + (dz / d) * step };
+      Object.assign(this.pos, constrainMove(this.pos, next, -1, Z_RANGE, true));
+      if (wp === target) break;
     }
-    this.pos.x = clamp(this.pos.x, BOUNDS.X_MIN, BOUNDS.X_MAX);
-    this.pos.z = clamp(this.pos.z, BOUNDS.Z_MIN, BOUNDS.Z_MAX);
   }
 }

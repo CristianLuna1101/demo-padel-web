@@ -26,6 +26,9 @@ export const COURT = {
     MESH_SIZE: 0.1,
     FRAME_SIZE: 0.06,
   },
+  // Huecos de acceso en la reja lateral (uno por lateral y campo, simétricos respecto a la red).
+  DOOR: { Z_MIN: 2.45, Z_MAX: 3.5, HEIGHT: 2 },
+  OUTSIDE: { RUN: 4, PAST_NET: 3, BALL_LIMIT: 8 },
 };
 
 export const PHYSICS = {
