@@ -107,6 +107,7 @@ export class MatchManager {
     receiver.pos.x = -sx;
     receiver.pos.z = -s * RECEIVE_Z;
 
+    ai.newPoint?.();
     ball.active = false;
     resetContacts(ball);
     ball.lastHitBy = null;

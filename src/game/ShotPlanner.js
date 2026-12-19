@@ -14,6 +14,7 @@ export const KILL = { CHARGE: 0.95, Y: 2.1, NET_DIST: 4.2, LATERAL_X: 2.2, MAX_D
 export const SHOT = {
   flat: { label: 'Golpe plano', speed: [12, 24] },
   lob: { label: 'Globo', time: [1.6, 2.1], depth: [6, 9] },
+  soft: { label: 'Bola lenta', speed: [8, 11], depth: [2, 8.8] },
   drop: { label: 'Dejada', speed: 7, depth: [0.9, 2.4], spin: { bounce: 0.55, slide: 0.55 } },
   bandeja: { label: 'Bandeja', speed: [13, 17], depth: [6.2, 9.2], spin: { bounce: 0.72, slide: 0.8 } },
   remate: { label: 'Remate', speed: [19, 26], depth: [4.5, 8.8], spin: { bounce: 1.12, slide: 1.08 } },
@@ -233,6 +234,10 @@ export function planShot(type, from, aim, power, side) {
   if (type === 'lob') {
     const target = { x: aim.x, y: 0, z: depthZ(side, aim.z, cfg.depth) };
     return { type, vel: byTime(from, target, lerp(cfg.time[0], cfg.time[1], p)), spin: null };
+  }
+  if (type === 'soft') {
+    const target = { x: aim.x, y: 0, z: depthZ(side, aim.z, cfg.depth) };
+    return { type, vel: bySpeed(from, target, lerp(cfg.speed[0], cfg.speed[1], p)), spin: null };
   }
   if (type === 'drop') {
     const target = { x: aim.x, y: 0, z: depthZ(side, aim.z, cfg.depth) };

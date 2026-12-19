@@ -21,14 +21,22 @@ const OVERHEAD_SCORE = 0.25;
 const SMASH_ZONE_Z = -5.5;
 const DROP = { OPP_Z: 6.5, FROM_Z: -6.5, MAX_Y: 1.3 };
 const CONTRA = { Z: -7.8, PLAN_Z: -8.2, MAX_Y: 1.4, BONUS: 0.6 };
-const NET_RUSH_Z = 3.5;
-const LOB_CHANCE = 0.6;
+const NET_RUSH_Z = 4.5;
+// Globo defensivo: IA metida al fondo con la bola baja.
+const PRESSURE = { Z: -8.3, Y: 0.9, LOB: 0.25 };
+const NET_LOB_FACTOR = 0.3;
+// Cambios de ritmo: bola lenta (a los pies si el rival está en la red) o bola rápida.
+const SOFT_FEET_Z = [2.2, 4];
+const FAST_SPEED = 22;
+// Subida a la red tras sacar, tras un globo o tras un buen golpe desde media pista.
+const NET_HOME = { Z: -3.6, FOLLOW_X: 0.4, FROM_Z: -6.5 };
+const NET_APPROACH_SHOTS = new Set(['lob', 'bandeja', 'remate', 'flat', 'soft']);
 
 // Equilibrado con pruebas automáticas, ya con fallos del jugador (bot "jugador medio" gana ~65 % de puntos en Fácil, ~50 % en Medio, ~35 % en Difícil).
 export const DIFFICULTY = {
-  easy: { label: 'Fácil', reaction: 0.48, speed: 0.72, readError: 0.8, wallRead: 0.8, leaveSense: 0.3, aimError: 1.05, whiffChance: 0.14, errorChance: 0.2, power: 0.8, lobChance: 0.35, overhead: 0.2, smashChance: 0.2, killChance: 0, dropChance: 0.04, contraChance: 0, goesOut: false },
-  medium: { label: 'Medio', reaction: 0.28, speed: 0.86, readError: 0.5, wallRead: 0.5, leaveSense: 0.7, aimError: 0.8, whiffChance: 0.08, errorChance: 0.14, power: 0.88, lobChance: 0.5, overhead: 0.6, smashChance: 0.4, killChance: 0.3, dropChance: 0.1, contraChance: 0.3, goesOut: true },
-  hard: { label: 'Difícil', reaction: 0.22, speed: 0.92, readError: 0.38, wallRead: 0.34, leaveSense: 0.95, aimError: 0.6, whiffChance: 0.05, errorChance: 0.1, power: 0.94, lobChance: 0.6, overhead: 0.9, smashChance: 0.55, killChance: 0.5, dropChance: 0.18, contraChance: 0.45, goesOut: true },
+  easy: { label: 'Fácil', reaction: 0.48, speed: 0.72, readError: 0.8, wallRead: 0.8, leaveSense: 0.3, aimError: 1.05, whiffChance: 0.14, errorChance: 0.2, power: 0.8, lobChance: 0.35, lobDeepChance: 0.08, softChance: 0.12, fastChance: 0, netChance: 0.08, overhead: 0.2, smashChance: 0.2, killChance: 0, dropChance: 0.04, contraChance: 0, goesOut: false },
+  medium: { label: 'Medio', reaction: 0.28, speed: 0.86, readError: 0.5, wallRead: 0.5, leaveSense: 0.7, aimError: 0.8, whiffChance: 0.08, errorChance: 0.14, power: 0.88, lobChance: 0.5, lobDeepChance: 0.12, softChance: 0.15, fastChance: 0.1, netChance: 0.2, overhead: 0.6, smashChance: 0.4, killChance: 0.3, dropChance: 0.1, contraChance: 0.3, goesOut: true },
+  hard: { label: 'Difícil', reaction: 0.22, speed: 0.92, readError: 0.38, wallRead: 0.34, leaveSense: 0.95, aimError: 0.6, whiffChance: 0.05, errorChance: 0.1, power: 0.94, lobChance: 0.6, lobDeepChance: 0.15, softChance: 0.18, fastChance: 0.15, netChance: 0.3, overhead: 0.9, smashChance: 0.55, killChance: 0.5, dropChance: 0.18, contraChance: 0.45, goesOut: true },
 };
 export const DIFFICULTY_KEYS = ['easy', 'medium', 'hard'];
 
@@ -57,6 +65,9 @@ export class AIController {
     this.leaving = false;
     this.willWhiff = false;
     this.ballDone = false;
+    this.home = { ...HOME };
+    this.pace = 'normal';
+    this.lastBallHitter = null;
   }
 
   setDifficulty(level) {
@@ -73,6 +84,7 @@ export class AIController {
     this.swingTimer = Math.max(0, this.swingTimer - dt);
     this.cooldown = Math.max(0, this.cooldown - dt);
     this.predictTimer -= dt;
+    this.#updateHome(ball);
 
     const incoming = ball.active && (ball.vel.z < 0 || ball.pos.z < 0 || (regionOf(ball.pos.x) !== 0 && ball.bounces >= 1)) && ball.lastHitBy !== 'ai';
 
@@ -83,8 +95,8 @@ export class AIController {
     if (incoming && this.reactionTimer > 0) {
       // Todavía no ha "leído" la bola: se queda quieto.
     } else if (incoming && this.leaving) {
-      this.moveTarget.x = HOME.x;
-      this.moveTarget.z = HOME.z;
+      this.moveTarget.x = this.home.x;
+      this.moveTarget.z = this.home.z;
     } else if (incoming) {
       if (this.predictTimer <= 0) {
         this.#predictIntercept(ball);
@@ -105,8 +117,8 @@ export class AIController {
         }
       }
     } else {
-      this.moveTarget.x = HOME.x;
-      this.moveTarget.z = HOME.z;
+      this.moveTarget.x = this.home.x;
+      this.moveTarget.z = this.home.z;
     }
 
     this.#moveTowards(this.moveTarget, dt);
@@ -177,7 +189,8 @@ export class AIController {
 
   #chooseShot(ball, opponentPos) {
     const { y, z } = ball.pos;
-    const { lobChance, smashChance, killChance, dropChance } = this.skill;
+    const { lobChance, lobDeepChance, softChance, fastChance, smashChance, killChance, dropChance } = this.skill;
+    this.pace = 'normal';
     if (this.plan?.contra && ball.bounces > 0 && ball.vel.z < 0 && z < CONTRA.Z && y <= CONTRA.MAX_Y) return 'contrapared';
     if (y >= OVERHEAD_Y) {
       const nearNet = z > SMASH_ZONE_Z;
@@ -187,16 +200,23 @@ export class AIController {
     }
     const oppDeep = opponentPos && opponentPos.z > DROP.OPP_Z;
     if (oppDeep && z > DROP.FROM_Z && y <= DROP.MAX_Y && Math.random() < dropChance) return 'drop';
-    const wallBonus = ball.walls > 0 ? WALL_LOB_BONUS : 0;
-    const lob = opponentPos && opponentPos.z < NET_RUSH_Z && Math.random() < lobChance + wallBonus;
-    return lob ? 'lob' : 'flat';
+    const oppAtNet = opponentPos && opponentPos.z < NET_RUSH_Z;
+    let lob = (oppAtNet ? lobChance : lobDeepChance) + (ball.walls > 0 ? WALL_LOB_BONUS : 0);
+    if (this.pos.z < PRESSURE.Z && y < PRESSURE.Y) lob += PRESSURE.LOB;
+    if (this.home.z === NET_HOME.Z) lob *= NET_LOB_FACTOR;
+    if (Math.random() < lob) return 'lob';
+    const r = Math.random();
+    this.pace = r < softChance ? 'soft' : r < softChance + fastChance ? 'fast' : 'normal';
+    return this.pace === 'soft' ? 'soft' : 'flat';
   }
 
   // Potencia equivalente a la carga del jugador (0-1) para cada tipo de golpe.
   #shotPower(type) {
     const { power } = this.skill;
     if (type === 'lob') return rand(0.2, 0.8);
-    if (type === 'flat') return clamp((rand(FLAT_SPEED.MIN, FLAT_SPEED.MAX) * power - SHOT.flat.speed[0]) / (SHOT.flat.speed[1] - SHOT.flat.speed[0]), 0, 1);
+    if (type === 'soft') return rand(0, 1);
+    const speed = this.pace === 'fast' ? rand(FLAT_SPEED.MAX, FAST_SPEED) : rand(FLAT_SPEED.MIN, FLAT_SPEED.MAX);
+    if (type === 'flat') return clamp((speed * power - SHOT.flat.speed[0]) / (SHOT.flat.speed[1] - SHOT.flat.speed[0]), 0, 1);
     return power * rand(0.75, 1);
   }
 
@@ -211,6 +231,7 @@ export class AIController {
       y: 0,
       z: type === 'lob' ? rand(7.2, TARGET.Z_MAX) : rand(TARGET.Z_MIN, TARGET.Z_MAX),
     };
+    if (type === 'soft' && opponentPos && opponentPos.z < NET_RUSH_Z) target.z = rand(...SOFT_FEET_Z);
     if (type === 'kill') target.x = Math.random() < 0.5 ? side * rand(2.5, 4) : rand(-1, 1);
     target.x += gauss() * aimError;
     target.z += gauss() * aimError;
@@ -232,6 +253,26 @@ export class AIController {
     this.aimPos.z = target.z;
     this.swingTimer = SWING_TIME;
     this.cooldown = COOLDOWN;
+    this.#chooseHome(error ? null : shot.type, from.z);
+  }
+
+  // Tras cada golpe decide si se queda al fondo o sube a la red.
+  #chooseHome(type, fromZ) {
+    const approach = type && NET_APPROACH_SHOTS.has(type) && (type === 'lob' || fromZ > NET_HOME.FROM_Z) && Math.random() < this.skill.netChance;
+    this.home.z = approach ? NET_HOME.Z : HOME.z;
+  }
+
+  // Lo llama MatchManager al preparar cada saque.
+  newPoint() {
+    Object.assign(this.home, HOME);
+    this.lastBallHitter = null;
+  }
+
+  #updateHome(ball) {
+    const hitter = ball.lastHitBy;
+    if (hitter === 'ai' && this.lastBallHitter === null) this.#chooseHome('flat', 0); // sube tras su saque
+    this.lastBallHitter = hitter;
+    this.home.x = this.home.z === NET_HOME.Z && ball.active ? clamp(ball.pos.x * NET_HOME.FOLLOW_X, BOUNDS.X_MIN, BOUNDS.X_MAX) : HOME.x;
   }
 
   #moveTowards(target, dt) {
