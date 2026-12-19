@@ -6,7 +6,7 @@ import { BallMesh } from './scene/BallMesh.js';
 import { createBallState, stepBall } from './physics/PhysicsEngine.js';
 import { PlayerMesh } from './scene/PlayerMesh.js';
 import { Player, SWING_TIME } from './entities/Player.js';
-import { AIController } from './entities/AIController.js';
+import { AIController, DIFFICULTY, DIFFICULTY_KEYS } from './entities/AIController.js';
 import { MatchManager } from './game/MatchManager.js';
 
 const CAMERA_POS = { x: 0, y: 5.5, z: 14.5 };
@@ -63,6 +63,7 @@ const hud = {
   gamesAi: document.getElementById('games-ai'),
   pointsAi: document.getElementById('points-ai'),
   banner: document.getElementById('banner'),
+  difficulty: document.getElementById('difficulty'),
 };
 const hudCache = {};
 
@@ -78,6 +79,7 @@ function updateHud() {
   setHud('pointsPlayer', match.pointLabel('player'));
   setHud('pointsAi', match.pointLabel('ai'));
   setHud('banner', match.bannerText);
+  setHud('difficulty', `IA: ${DIFFICULTY[ai.level].label}`);
 }
 
 function tryPlayerServe() {
@@ -98,6 +100,7 @@ function launchTestBall() {
   ball.active = true;
 }
 
+const DIGIT_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Numpad1', 'Numpad2', 'Numpad3'];
 const keys = new Set();
 const aim = { x: 0, z: -6 };
 const input = { moveX: 0, moveZ: 0, aimX: 0, aimZ: -6, hitType: 'flat', isCharging: false, releaseHit: false };
@@ -130,6 +133,8 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyR') launchTestBall();
   if (e.code === 'Space') tryPlayerServe();
   if (e.code === 'KeyC') toggleOrbit();
+  const level = DIFFICULTY_KEYS[DIGIT_KEYS.indexOf(e.code) % 3];
+  if (level) ai.setDifficulty(level);
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
 window.addEventListener('blur', () => keys.clear());

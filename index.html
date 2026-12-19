@@ -16,6 +16,7 @@
     #score .ai { color: #6ea0ff; }
     #banner { position: absolute; top: 22%; left: 50%; transform: translateX(-50%); padding: 10px 22px; background: rgba(13, 17, 23, 0.7); border-radius: 10px; font-size: 22px; font-weight: 600; white-space: nowrap; transition: opacity 0.2s; }
     #banner:empty { opacity: 0; }
+    #difficulty { position: absolute; top: 14px; right: 14px; padding: 6px 12px; background: rgba(13, 17, 23, 0.72); border-radius: 8px; font-size: 13px; color: #6ea0ff; }
     #controls { position: absolute; left: 14px; bottom: 12px; font-size: 12px; opacity: 0.6; }
   </style>
   <script type="importmap">
@@ -35,7 +36,8 @@
       <div class="side ai"><span class="points" id="points-ai">0</span><span class="games">J <span id="games-ai">0</span></span><span>IA</span></div>
     </div>
     <div id="banner"></div>
-    <div id="controls">WASD: Mover | Ratón: Apuntar | Clic Izq: Golpe | Clic Der: Globo | C: Cámara</div>
+    <div id="difficulty"></div>
+    <div id="controls">WASD: Mover | Ratón: Apuntar | Clic Izq: Golpe | Clic Der: Globo | C: Cámara | 1/2/3: Dificultad IA</div>
   </div>
   <script type="module" src="./src/main.js"></script>
 </body>
