@@ -12,8 +12,11 @@ import { predictPlayerHit } from './game/ShotAssist.js';
 import { ShotMarker } from './scene/ShotMarker.js';
 import { SHOT, REMATE_CHARGE, KILL } from './game/ShotPlanner.js';
 
-const CAMERA_POS = { x: 0, y: 5.5, z: 14.5 };
-const CAMERA_TARGET = { x: 0, y: 0.8, z: -1 };
+// Encuadre: el fondo propio (jugador y bola junto al cristal) tiene que verse entero.
+const CAMERA_POS = { x: 0, y: 7.5, z: 17 };
+const CAMERA_TARGET = { x: 0, y: 0, z: 1.5 };
+const CAMERA_FOV = 55;
+const MIN_ASPECT = 1.3;
 const CAMERA_FOLLOW_X = 0.3;
 const AIM_BOUNDS = { X_MIN: -4.8, X_MAX: 4.8, Z_MIN: -9.8, Z_MAX: -0.5 };
 const ASSIST_REFRESH = 0.05;
@@ -23,7 +26,7 @@ const MATCH_OVER_DELAY = 2.2;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(COLORS.BACKGROUND);
 
-const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 200);
+const camera = new THREE.PerspectiveCamera(CAMERA_FOV, window.innerWidth / window.innerHeight, 0.1, 200);
 camera.position.set(CAMERA_POS.x, CAMERA_POS.y, CAMERA_POS.z);
 camera.lookAt(CAMERA_TARGET.x, CAMERA_TARGET.y, CAMERA_TARGET.z);
 
@@ -186,13 +189,17 @@ window.addEventListener('keydown', (e) => {
   const level = DIFFICULTY_KEYS[DIGIT_KEYS.indexOf(e.code) % 3];
   if (level) setDifficulty(level);
   if (appState !== 'playing') return;
-  if (e.code === 'KeyR') launchTestBall();
+  if (e.code === 'KeyR' && !match.isServing) launchTestBall();
   if (e.code === 'Space') tryPlayerServe();
   if (e.code === 'KeyC') toggleOrbit();
   if (e.code === 'KeyH') shotMarker.enabled = !shotMarker.enabled;
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
-window.addEventListener('blur', () => keys.clear());
+window.addEventListener('blur', () => {
+  keys.clear();
+  input.isCharging = false;
+  player.charge = 0;
+});
 
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
@@ -286,6 +293,7 @@ function setAppState(next) {
 function setDifficulty(level) {
   options.level = level;
   ai.setDifficulty(level);
+  setHud('difficulty', `IA: ${DIFFICULTY[ai.level].label}`);
   for (const b of levelButtons) b.classList.toggle('selected', b.dataset.level === level);
 }
 
@@ -348,11 +356,17 @@ function updateMenuCamera(dt) {
   camera.lookAt(camLook);
 }
 
-window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
+// En ventanas estrechas se abre el FOV vertical para no perder los laterales de la pista.
+function fitCamera() {
+  const aspect = window.innerWidth / window.innerHeight;
+  const halfTan = Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV / 2)) * Math.max(1, MIN_ASPECT / aspect);
+  camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(halfTan));
+  camera.aspect = aspect;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
-});
+}
+window.addEventListener('resize', fitCamera);
+fitCamera();
 
 let last = performance.now();
 
