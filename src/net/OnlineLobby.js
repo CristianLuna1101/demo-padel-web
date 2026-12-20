@@ -1,8 +1,7 @@
-import { NetClient, resolveServerUrl } from './NetClient.js';
+import { NetClient, resolveServerUrls } from './NetClient.js';
 
-// Pantallas del modo online: carga mientras despierta el servidor, crear o unirse a una sala y avisos.
+// Pantallas del modo online: carga del servidor, crear o unirse a una sala y avisos.
 const TIPS = [
-  'El servidor gratuito se duerme tras 15 minutos sin partidas: la primera conexión tarda más.',
   'Mantén el clic para cargar potencia y suéltalo justo cuando llegue la bola.',
   'Clic derecho: globo · Shift + clic: dejada · Q + clic: contrapared.',
   'Con la bola alta: carga corta para bandeja, larga para remate.',
@@ -10,7 +9,7 @@ const TIPS = [
   'Pásale a tu rival el enlace de la sala y entrará directo.',
 ];
 const TIP_EVERY = 5;
-const SLOW_AFTER = 3;
+const SLOW_AFTER = 10;
 // Estimación de la barra: un arranque en frío de Render suele tardar entre 30 s y 1 min.
 const FILL_TAU = 22;
 const FILL_MAX = 0.95;
@@ -45,7 +44,10 @@ export class OnlineLobby {
   }
 
   #action(a) {
-    if (a === 'create') return this.net?.send({ t: 'create', golden: this.getGolden() });
+    if (a === 'create') {
+      this.#status('lobby-status', 'Creando sala…');
+      return this.net?.send({ t: 'create', golden: this.getGolden() });
+    }
     if (a === 'join') return this.#join($('join-code').value);
     if (a === 'copy') return this.#copyLink();
     if (a === 'retry') return this.retry?.();
@@ -85,7 +87,7 @@ export class OnlineLobby {
   async open(joinCode = null) {
     this.close();
     this.retry = () => this.open(joinCode);
-    const net = new NetClient(resolveServerUrl());
+    const net = new NetClient(resolveServerUrls());
     this.net = net;
     this.#step('connecting');
     const start = performance.now();
@@ -104,9 +106,7 @@ export class OnlineLobby {
       if (this.net !== net) return;
       return this.#message(
         'No se pudo conectar',
-        e.message === 'timeout'
-          ? 'El servidor no ha respondido en 2 minutos. Puede que esté caído o que tu red bloquee la conexión.'
-          : 'No se ha podido abrir la conexión con el servidor. Revisa tu conexión a internet.',
+        'No se ha podido conectar con el servidor. Comprueba tu conexión a internet y vuelve a intentarlo.',
         true,
       );
     }
@@ -128,8 +128,7 @@ export class OnlineLobby {
     const fill = FILL_MAX * (1 - Math.exp(-t / FILL_TAU));
     $('wake-fill').style.width = `${(fill * 100).toFixed(1)}%`;
     $('wake-time').textContent = `${Math.floor(t)} s`;
-    $('wake-title').textContent =
-      t < SLOW_AFTER ? 'Conectando con el servidor…' : 'El servidor estaba dormido y se está despertando. Suele tardar menos de un minuto.';
+    $('wake-title').textContent = t < SLOW_AFTER ? 'Cargando servidor…' : 'Cargando servidor… Puede tardar un poco.';
     $('wake-tip').textContent = TIPS[Math.floor(t / TIP_EVERY) % TIPS.length];
   }
 

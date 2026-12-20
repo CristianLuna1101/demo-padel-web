@@ -7,19 +7,21 @@ const RETRY_DELAY = 1500;
 export const WAKE_LIMIT = 150;
 const PING_EVERY = 1000;
 
-// Si el juego lo sirve el propio servidor (localhost:3000 o onrender.com) se usa ese; si no, ONLINE_SERVER.
-export function resolveServerUrl() {
+// Servidores a probar en orden. Si el juego se abre en localhost:3000 o en onrender.com puede que lo sirva
+// el propio servidor; si ahí no responde (otro servidor web en ese puerto) se usa ONLINE_SERVER.
+export function resolveServerUrls() {
   const param = new URLSearchParams(location.search).get('server');
-  if (param) return param.replace(/\/$/, '');
+  if (param) return [param.replace(/\/$/, '')];
   const sameOrigin = location.protocol.startsWith('http') && (location.port === LOCAL_PORT || location.hostname.endsWith('.onrender.com'));
-  return sameOrigin ? location.origin : ONLINE_SERVER;
+  return sameOrigin && location.origin !== ONLINE_SERVER ? [location.origin, ONLINE_SERVER] : [ONLINE_SERVER];
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export class NetClient {
-  constructor(baseUrl) {
-    this.baseUrl = baseUrl;
+  constructor(urls) {
+    this.urls = urls;
+    this.baseUrl = urls[0];
     this.ws = null;
     this.handlers = {};
     this.rtt = 0.1;
@@ -33,7 +35,7 @@ export class NetClient {
     this.handlers[type] = fn;
   }
 
-  // Llama a /health hasta que responde. onProgress(segundos, intentos) para la pantalla de carga.
+  // Llama a /health (de cada servidor posible, por turnos) hasta que uno responde.
   async wake(onProgress) {
     const start = performance.now();
     let tries = 0;
@@ -41,18 +43,22 @@ export class NetClient {
       const elapsed = (performance.now() - start) / 1000;
       if (elapsed > WAKE_LIMIT) throw new Error('timeout');
       onProgress?.(elapsed, tries);
+      const url = this.urls[tries % this.urls.length];
       tries++;
       const ctrl = new AbortController();
       const t = setTimeout(() => ctrl.abort(), HEALTH_TIMEOUT);
       try {
-        const res = await fetch(`${this.baseUrl}/health`, { cache: 'no-store', signal: ctrl.signal });
-        if (res.ok && (await res.json()).ok) return (performance.now() - start) / 1000;
+        const res = await fetch(`${url}/health`, { cache: 'no-store', signal: ctrl.signal });
+        if (res.ok && (await res.json()).ok) {
+          this.baseUrl = url;
+          return (performance.now() - start) / 1000;
+        }
       } catch {
-        // Servidor dormido o arrancando: se reintenta.
+        // Servidor arrancando o sin respuesta: se reintenta.
       } finally {
         clearTimeout(t);
       }
-      if (!this.cancelled) await sleep(RETRY_DELAY);
+      if (!this.cancelled && tries % this.urls.length === 0) await sleep(RETRY_DELAY);
     }
     throw new Error('cancelled');
   }
