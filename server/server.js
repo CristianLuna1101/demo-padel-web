@@ -40,9 +40,17 @@ function send(ws, msg) {
   else ws.send(data);
 }
 
+// Nombre elegido por el jugador: sin caracteres de control, espacios simples y como mucho NAME_MAX letras.
+const NAME_MAX = 16;
+function cleanName(v) {
+  if (typeof v !== 'string') return '';
+  return [...v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, '').replace(/\s+/g, ' ').trim()]
+    .slice(0, NAME_MAX).join('').trim();
+}
+
 // Sala: hasta 4 personas (2 contra 2) o 2 (1 contra 1). El anfitrión elige modo, bots y cuándo empezar.
 class Room {
-  constructor(code, host, { golden, level }) {
+  constructor(code, host, { golden, level, name }) {
     this.code = code;
     this.golden = golden;
     this.level = level;
@@ -50,8 +58,9 @@ class Room {
     this.bots = false;
     this.host = host;
     this.seats = { p0: host, p1: null, a0: null, a1: null };
-    this.names = new Map([[host, 'Jugador 1']]);
-    this.nextName = 2;
+    this.names = new Map();
+    this.nextName = 1;
+    this.setName(host, name);
     this.match = null;
     this.rematch = new Set();
     this.timer = null;
@@ -98,13 +107,29 @@ class Room {
     }
   }
 
-  join(ws) {
+  join(ws, name) {
     const seat = JOIN_ORDER[this.mode].find((s) => !this.seats[s]);
     if (!seat) return false;
     this.seats[seat] = ws;
-    this.names.set(ws, `Jugador ${this.nextName++}`);
+    this.setName(ws, name);
     ws.room = this;
     return true;
+  }
+
+  // Sin nombre se queda "Jugador N". Si otro de la sala ya lo usa se le añade un número ("Ana 2").
+  setName(ws, raw) {
+    let name = cleanName(raw);
+    if (!name || /^bot( \d+)?$/i.test(name)) name = this.names.get(ws) ?? `Jugador ${this.nextName++}`;
+    const taken = (n) => [...this.names].some(([w, other]) => w !== ws && other.toLowerCase() === n.toLowerCase());
+    let unique = name;
+    for (let i = 2; taken(unique); i++) unique = `${[...name].slice(0, NAME_MAX - 1 - String(i).length).join('')} ${i}`;
+    this.names.set(ws, unique);
+  }
+
+  rename(ws, raw) {
+    if (this.match || !this.seatOf(ws)) return;
+    this.setName(ws, raw);
+    this.sendLobby();
   }
 
   // Cambiar de equipo: al primer puesto libre del otro equipo.
@@ -152,7 +177,9 @@ class Room {
     this.match = new OnlineMatch({ goldenPoint: this.golden, seats, level: this.level });
     this.rematch = new Set();
     const info = {};
-    for (const s of MODE_SEATS[this.mode]) info[s] = { name: this.seats[s] ? this.names.get(this.seats[s]) : 'Bot', bot: !this.seats[s] };
+    let bots = 0;
+    const free = MODE_SEATS[this.mode].filter((s) => !this.seats[s]).length;
+    for (const s of MODE_SEATS[this.mode]) info[s] = { name: this.seats[s] ? this.names.get(this.seats[s]) : free > 1 ? `Bot ${++bots}` : 'Bot', bot: !this.seats[s] };
     for (const ws of this.clients) send(ws, { t: 'start', golden: this.golden, mode: this.mode, seats: info, you: this.seatOf(ws) });
     let last = performance.now();
     let acc = 0;
@@ -177,7 +204,7 @@ class Room {
     if (!this.match?.match.isOver) return;
     this.rematch.add(ws);
     if (this.clients.every((c) => this.rematch.has(c))) return this.start();
-    this.broadcast({ t: 'rematch', ready: this.rematch.size, total: this.humans });
+    this.broadcast({ t: 'rematch', ready: this.rematch.size, total: this.humans, by: this.names.get(ws) });
   }
 
   // Alguien se va. Si es el anfitrión, o en 1 contra 1, se cierra la sala. En dobles le sustituye un bot.
@@ -189,6 +216,7 @@ class Room {
     this.seats[seat] = null;
     this.rematch.delete(ws);
     const name = this.names.get(ws);
+    this.names.delete(ws);
     if (this.match) {
       this.match.replaceWithBot(seat);
       this.bots = true;
@@ -206,7 +234,7 @@ class Room {
     const hostLeft = leaver === this.host;
     for (const ws of this.clients) {
       ws.room = null;
-      if (ws !== leaver) send(ws, { t: 'left', msg: hostLeft ? 'El anfitrión ha cerrado la sala.' : 'Tu rival ha abandonado la partida.' });
+      if (ws !== leaver) send(ws, { t: 'left', msg: hostLeft ? `${this.names.get(leaver)} (anfitrión) ha cerrado la sala.` : `${this.names.get(leaver) ?? 'Tu rival'} ha abandonado la partida.` });
     }
   }
 }
@@ -220,7 +248,7 @@ function handle(ws, msg) {
     case 'create': {
       room?.leave(ws);
       const code = newCode();
-      const r = new Room(code, ws, { golden: msg.golden !== false, level: LEVELS.has(msg.level) ? msg.level : 'medium' });
+      const r = new Room(code, ws, { golden: msg.golden !== false, level: LEVELS.has(msg.level) ? msg.level : 'medium', name: msg.name });
       rooms.set(code, r);
       ws.room = r;
       return r.sendLobby();
@@ -232,11 +260,13 @@ function handle(ws, msg) {
       if (r === room) return;
       if (r.match) return send(ws, { t: 'error', msg: 'Esa sala ya está jugando' });
       room?.leave(ws);
-      if (!r.join(ws)) return send(ws, { t: 'error', msg: 'Esa sala ya está llena' });
+      if (!r.join(ws, msg.name)) return send(ws, { t: 'error', msg: 'Esa sala ya está llena' });
       return r.sendLobby();
     }
     case 'config':
       return room?.configure(ws, msg);
+    case 'name':
+      return room?.rename(ws, msg.name);
     case 'switch':
       return room?.switchTeam(ws);
     case 'start':

@@ -15,6 +15,16 @@ const SLOW_AFTER = 10;
 const FILL_TAU = 22;
 const FILL_MAX = 0.95;
 const CODE_RE = /^[A-Z]{4}$/;
+const NAME_KEY = 'padel.nombre';
+const NAME_MAX = 16;
+
+function storedName() {
+  try {
+    return localStorage.getItem(NAME_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
 
 const $ = (id) => document.getElementById(id);
 
@@ -38,6 +48,29 @@ export class OnlineLobby {
     input.addEventListener('keydown', (e) => {
       if (e.code === 'Enter' || e.code === 'NumpadEnter') this.#join(input.value);
     });
+    // Tu nombre: se guarda en el navegador y, si ya estás en una sala, se manda al servidor.
+    this.name = storedName();
+    this.nameInputs = [...this.screen.querySelectorAll('.player-name')];
+    for (const n of this.nameInputs) {
+      n.value = this.name;
+      n.addEventListener('input', () => this.#setName(n.value, n));
+      n.addEventListener('change', () => this.#sendName());
+      n.addEventListener('keydown', (e) => {
+        if (e.code === 'Enter' || e.code === 'NumpadEnter') n.blur();
+      });
+    }
+  }
+
+  #setName(value, from) {
+    this.name = [...value].slice(0, NAME_MAX).join('');
+    for (const n of this.nameInputs) if (n !== from) n.value = this.name;
+    try {
+      localStorage.setItem(NAME_KEY, this.name.trim());
+    } catch {}
+  }
+
+  #sendName() {
+    if (this.room && !this.room.playing) this.net?.send({ t: 'name', name: this.name.trim() });
   }
 
   #step(name) {
@@ -49,7 +82,7 @@ export class OnlineLobby {
   #action(a) {
     if (a === 'create') {
       this.#status('lobby-status', 'Creando sala…');
-      return this.net?.send({ t: 'create', golden: this.getGolden(), level: this.getLevel() });
+      return this.net?.send({ t: 'create', golden: this.getGolden(), level: this.getLevel(), name: this.name.trim() });
     }
     if (a === 'mode-1v1' || a === 'mode-2v2') return this.net?.send({ t: 'config', mode: a.slice(5) });
     if (a === 'bots') return this.net?.send({ t: 'config', bots: !this.room?.bots });
@@ -65,7 +98,7 @@ export class OnlineLobby {
     code = code.toUpperCase().trim();
     if (!CODE_RE.test(code)) return this.#status('lobby-status', 'El código tiene 4 letras');
     this.#status('lobby-status', 'Entrando en la sala…');
-    this.net?.send({ t: 'join', code });
+    this.net?.send({ t: 'join', code, name: this.name.trim() });
   }
 
   #status(id, text) {
@@ -210,6 +243,7 @@ export class OnlineLobby {
     start.hidden = !m.host;
     start.disabled = !m.canStart;
     $('room-host-wait').hidden = m.host;
+    if (m.you && m.seats[m.you]) for (const n of this.nameInputs) n.placeholder = m.seats[m.you];
     this.#status('waiting-status', m.wait);
     this.#step('waiting');
   }

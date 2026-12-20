@@ -97,6 +97,25 @@ function showMesh(mesh, on, marker = false) {
   mesh.aimMarker.visible = on && marker;
 }
 for (const m of Object.values(seatMeshes)) showMesh(m, false);
+// Nombre encima de cada jugador online (menos el tuyo).
+const NAME_TAG_HEIGHT = 2.15;
+const nameTags = Object.fromEntries(Object.keys(SEAT_COLORS).map((seat) => {
+  const tag = document.createElement('div');
+  tag.className = `name-tag ${seat[0] === 'p' ? 'red' : 'blue'}`;
+  tag.hidden = true;
+  document.getElementById('hud').appendChild(tag);
+  return [seat, tag];
+}));
+const tagPos = new THREE.Vector3();
+function placeNameTags() {
+  for (const [k, tag] of Object.entries(nameTags)) {
+    if (tag.hidden) continue;
+    tagPos.copy(seatMeshes[k].root.position).setY(NAME_TAG_HEIGHT).project(camera);
+    const off = tagPos.z > 1 || appState === 'over';
+    tag.style.visibility = off ? 'hidden' : '';
+    tag.style.transform = `translate(-50%, -100%) translate(${((tagPos.x + 1) / 2) * window.innerWidth}px, ${((1 - tagPos.y) / 2) * window.innerHeight}px)`;
+  }
+}
 let teams = { player: [player], ai: [ai] };
 let coordinators = [];
 let match = new MatchManager();
@@ -459,8 +478,15 @@ function setOnlineLook(seat, seats = {}) {
   for (const [k, m] of Object.entries(seatMeshes)) showMesh(m, !!seat && k in seats, k === seat);
   const doubles = Object.keys(seats).length === 4;
   document.getElementById('score').classList.toggle('guest', !!seat && seat[0] === 'a');
-  document.getElementById('name-player').textContent = seat ? (doubles ? 'Tu equipo' : 'Tú') : 'Jugador';
-  document.getElementById('name-ai').textContent = seat ? (doubles ? 'Rivales' : 'Rival') : 'IA';
+  // Online, el marcador lleva los nombres de cada equipo (tu equipo arriba, tú primero).
+  const team = (mine) => Object.keys(seats).filter((k) => (k[0] === seat?.[0]) === mine).sort((a, b) => (b === seat) - (a === seat));
+  const names = (list) => list.map((k) => seats[k].name).join(' / ');
+  document.getElementById('name-player').textContent = seat ? names(team(true)) : 'Jugador';
+  document.getElementById('name-ai').textContent = seat ? names(team(false)) : 'IA';
+  for (const [k, tag] of Object.entries(nameTags)) {
+    tag.textContent = seat && k in seats && k !== seat ? seats[k].name : '';
+    tag.hidden = !tag.textContent;
+  }
   for (const k of Object.keys(hudCache)) delete hudCache[k];
 }
 
@@ -468,9 +494,14 @@ function beginOnlineMatch(seat, net, msg) {
   player = new Player();
   online = { seat, net, view: new OnlineView(seat, msg.seats), seq: 0, rematchSent: false, doubles: msg.mode === '2v2' };
   net.on('s', (snap) => online?.net === net && online.view.onSnapshot(snap, performance.now(), net.rtt, player));
-  net.on('rematch', (m) => setStatus('over-status', m.total > 2 ? `Revancha: ${m.ready} de ${m.total} listos` : 'Tu rival quiere la revancha'));
+  net.on('rematch', (m) => setStatus('over-status', m.total > 2 ? `Revancha: ${m.ready} de ${m.total} listos` : `${m.by ?? 'Tu rival'} quiere la revancha`));
   net.on('notice', (m) => {
-    if (online?.view.info[m.seat]) online.view.info[m.seat].bot = true;
+    const info = online?.view.info[m.seat];
+    if (info && !info.bot) {
+      info.bot = true;
+      info.name = `${info.name} (bot)`;
+      if (nameTags[m.seat]) nameTags[m.seat].textContent = info.name;
+    }
     shotLabel = m.msg;
     shotLabelTimer = NOTICE_TIME;
     setStatus('over-status', m.msg);
@@ -510,10 +541,12 @@ function tryOnlineServe() {
   return true;
 }
 
-const SERVE_BY = { me: 'Tu saque (Clic o Espacio)', mate: 'Saca tu compañero', rival: 'Saca el rival' };
+function seatName(seat) {
+  return online.view.info[seat]?.name ?? 'Bot';
+}
 
 function onlineBanner(m) {
-  if (m.st === 'SERVE_WAIT') return m.tag + (SERVE_BY[m.srvRel] ?? '');
+  if (m.st === 'SERVE_WAIT') return m.tag + (m.srvRel === 'me' ? 'Tu saque (Clic o Espacio)' : m.srvSeat ? `Saca ${seatName(m.srvSeat)}` : '');
   if (m.st === 'SERVE_BOUNCE') return m.srvRel === 'me' && m.rdy ? '¡Golpea! (Clic o Espacio)' : '';
   return m.ban;
 }
@@ -536,14 +569,14 @@ function updateOnlineHud(m) {
 function showOnlineOver(m) {
   const won = m.win === 'player';
   const d = online.doubles;
-  document.getElementById('over-title').textContent = won ? (d ? '¡Habéis ganado!' : '¡Has ganado!') : d ? 'Ganan los rivales' : 'Gana tu rival';
+  const rivals = Object.keys(online.view.info).filter((k) => online.view.rel(k) === 'rival').map(seatName);
+  document.getElementById('over-title').textContent = won ? (d ? '¡Habéis ganado!' : '¡Has ganado!') : `Gana${rivals.length > 1 ? 'n' : ''} ${rivals.join(' y ')}`;
   document.getElementById('over-sets').textContent = m.setsText;
   document.getElementById('over-detail').textContent =
     `Online · ${d ? '2 contra 2' : '1 contra 1'} · Sets ${m.won.player}-${m.won.ai} · ` + (m.golden ? 'Punto de oro' : 'Ventaja');
   setAppState('over');
 }
 
-const SHOT_WHO = { me: 'Tú', mate: 'Compañero', rival: 'Rival' };
 
 function onlineFrame(dt, now) {
   const v = online.view;
@@ -573,7 +606,7 @@ function onlineFrame(dt, now) {
   v.update(dt, now, player);
 
   for (const e of v.takeEvents()) {
-    const who = SHOT_WHO[e.rel] + (e.bot && e.rel !== 'me' ? ' (bot)' : '');
+    const who = e.rel === 'me' ? 'Tú' : seatName(e.seat);
     announceShot(who, e.shot, e.rel === 'me' ? e.miss : null);
   }
   shotLabelTimer = Math.max(0, shotLabelTimer - dt);
@@ -606,6 +639,7 @@ function onlineFrame(dt, now) {
   const swingProgress = player.swingTimer > 0 ? 1 - player.swingTimer / SWING_TIME : 0;
   seatMeshes[online.seat].update(v.meDisplay, aim, swingProgress, player.charge, player.shotSide, player.shotType);
   for (const r of v.others) seatMeshes[r.seat].update(r.pos, r.aim, r.swing > 0 ? 1 - r.swing / SWING_TIME : 0, r.charge, r.side, r.type);
+  placeNameTags();
 
   if (orbitMode) controls.update(dt);
   else updateGameCamera(dt);

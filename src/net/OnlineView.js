@@ -94,7 +94,7 @@ export class OnlineView {
 
     this.match = {
       st: m.st, tm: m.tm, rdy: m.rdy, inPlay: m.inPlay, tag: m.tag, ban: m.ban, ends: m.ends, stag: m.stag,
-      srv: this.team(m.srv), srvRel: m.srvSeat ? this.rel(m.srvSeat) : null, win: this.team(m.win), golden: m.golden,
+      srv: this.team(m.srv), srvSeat: m.srvSeat, srvRel: m.srvSeat ? this.rel(m.srvSeat) : null, win: this.team(m.win), golden: m.golden,
       sets: m.sets.map((x) => this.#pair(x)), games: this.#pair(m.games), pts: this.#pair(m.pts), won: this.#pair(m.won),
       setsText: m.txt[this.side],
     };

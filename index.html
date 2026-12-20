@@ -70,6 +70,11 @@
     .team li.empty { opacity: 0.45; font-style: italic; }
     .panel button:disabled { opacity: 0.45; cursor: default; }
     .panel button.primary:disabled { background: rgba(255, 107, 117, 0.35); }
+    .online-panel .name-field { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 6px 0 12px; font-size: 15px; opacity: 0.9; }
+    .online-panel .name-field input { width: 12ch; font-size: 18px; letter-spacing: normal; text-transform: none; text-align: left; }
+    .name-tag { position: absolute; left: 0; top: 0; padding: 2px 8px; border-radius: 6px; font-size: 13px; font-weight: 600; white-space: nowrap; pointer-events: none; background: rgba(13, 17, 23, 0.6); will-change: transform; }
+    .name-tag.red { color: #ff8a92; }
+    .name-tag.blue { color: #7fb0ff; }
     .room-code { margin: 10px 0 14px; font-size: 54px; font-weight: 800; letter-spacing: 0.18em; color: #ffd166; font-variant-numeric: tabular-nums; }
     .loader { display: flex; justify-content: center; margin: 14px 0 10px; }
     .loader-court { position: relative; width: 220px; height: 86px; border-bottom: 3px solid #1f5fa8; overflow: hidden; }
@@ -157,6 +162,7 @@
         <section data-step="lobby" hidden>
           <h1>Jugar online</h1>
           <p>1 contra 1 o 2 contra 2 con tus amigos</p>
+          <label class="name-field">Tu nombre <input class="player-name" maxlength="16" placeholder="Jugador" autocomplete="nickname" spellcheck="false"></label>
           <button class="primary" data-online="create">Crear sala</button>
           <h2>O únete con su código</h2>
           <div class="row"><input id="join-code" maxlength="4" placeholder="ABCD" autocomplete="off" spellcheck="false"><button data-online="join">Unirse</button></div>
@@ -168,6 +174,7 @@
           <p>Pasa este código o el enlace a tus amigos</p>
           <div class="room-code" id="room-code"></div>
           <button data-online="copy">Copiar enlace de la sala</button>
+          <label class="name-field">Tu nombre <input class="player-name" maxlength="16" placeholder="Jugador" autocomplete="nickname" spellcheck="false"></label>
           <div class="row room-mode"><button data-online="mode-1v1">1 contra 1</button><button data-online="mode-2v2">2 contra 2</button></div>
           <div class="teams">
             <div class="team red"><h2>Rojo</h2><ul id="team-p"></ul></div>
