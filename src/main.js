@@ -5,6 +5,7 @@ import { CourtBuilder } from './scene/CourtBuilder.js';
 import { BallMesh } from './scene/BallMesh.js';
 import { createBallState, stepBall, resetContacts } from './physics/PhysicsEngine.js';
 import { PlayerMesh } from './scene/PlayerMesh.js';
+import { Impacts, speedOf } from './scene/Impacts.js';
 import { Player, SWING_TIME } from './entities/Player.js';
 import { AIController, DIFFICULTY, DIFFICULTY_KEYS } from './entities/AIController.js';
 import { MirroredAI } from './entities/MirroredAI.js';
@@ -50,6 +51,15 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.appendChild(renderer.domElement);
+
+// Efectos y sonidos de impactos. Effekseer se descarga cuando la página ya está lista.
+const impacts = new Impacts(renderer, camera);
+setTimeout(() => impacts.load(), 800);
+for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, () => impacts.unlock(), { capture: true });
+function renderFrame() {
+  renderer.render(scene, camera);
+  impacts.draw();
+}
 
 scene.add(new THREE.AmbientLight(0xffffff, 0.6));
 
@@ -146,6 +156,7 @@ document.getElementById('charge-remate').style.left = `${REMATE_CHARGE * 100}%`;
 document.getElementById('charge-kill').style.left = `${KILL.CHARGE * 100}%`;
 let shotLabel = '';
 let shotLabelTimer = 0;
+let serveFx = false;
 const hudCache = {};
 
 function setHud(key, value) {
@@ -183,6 +194,11 @@ function updateHud() {
     hud.chargeFill.style.width = pct;
     hud.charge.classList.toggle('active', player.charge > 0);
   }
+}
+
+function showNotice(text) {
+  shotLabel = text;
+  shotLabelTimer = NOTICE_TIME;
 }
 
 function announceShot(who, type, miss = null) {
@@ -246,6 +262,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Escape' || e.code === 'KeyP') return togglePause();
   if (e.code === 'Enter' && appState === 'menu') return startMatch();
   if (e.code === 'F1') return toggleHelp();
+  if (e.code === 'KeyM') return showNotice(impacts.toggleMute() ? 'Sonido: sí' : 'Sonido: no');
   const level = DIFFICULTY_KEYS[DIGIT_KEYS.indexOf(e.code) % 3];
   if (level) setDifficulty(level);
   if (appState !== 'playing') return;
@@ -609,7 +626,13 @@ function onlineFrame(dt, now) {
   for (const e of v.takeEvents()) {
     const who = e.rel === 'me' ? 'Tú' : seatName(e.seat);
     announceShot(who, e.shot, e.rel === 'me' ? e.miss : null);
+    impacts.hit(v.ballDisplay, speedOf(v.ball.vel), e.shot);
   }
+  for (const f of v.takeImpacts()) {
+    if (f.kind === 'serve') impacts.hit(f.pos, f.speed, 'serve');
+    else impacts.at(f.kind, f.pos, f.speed);
+  }
+  impacts.update(dt);
   shotLabelTimer = Math.max(0, shotLabelTimer - dt);
   if (helpTimer > 0 && (helpTimer -= dt) <= 0) updateHelp();
   setHud('shot', shotLabelTimer > 0 ? shotLabel : '');
@@ -644,7 +667,7 @@ function onlineFrame(dt, now) {
 
   if (orbitMode) controls.update(dt);
   else updateGameCamera(dt);
-  renderer.render(scene, camera);
+  renderFrame();
 }
 
 const joinParam = new URLSearchParams(location.search).get('sala');
@@ -693,7 +716,7 @@ function loop(now) {
   if (online && appState !== 'online') return onlineFrame(dt, now);
   if (appState !== 'playing') {
     if (appState === 'menu' || appState === 'online') updateMenuCamera(dt);
-    renderer.render(scene, camera);
+    renderFrame();
     return;
   }
 
@@ -717,11 +740,16 @@ function loop(now) {
   if (partnerHit) announceShot('Compañero', partner.lastShot);
   if (aiHit) announceShot('IA', ai.lastShot);
   if (ai2Hit) announceShot('IA', ai2.lastShot);
+  for (const [hit, who] of [[playerHit, player], [partnerHit, partner], [aiHit, ai], [ai2Hit, ai2]]) if (hit) impacts.hit(ball.pos, speedOf(ball.vel), who.lastShot);
   shotLabelTimer = Math.max(0, shotLabelTimer - dt);
   if (helpTimer > 0 && (helpTimer -= dt) <= 0) updateHelp();
 
   const physEvents = stepBall(ball, dt);
   match.update(dt, ball, physEvents, playerHit || partnerHit, aiHit || ai2Hit, teams);
+  impacts.physics(physEvents, ball);
+  if (match.serveInPlay && !serveFx) impacts.hit(ball.pos, speedOf(ball.vel), 'serve');
+  serveFx = match.serveInPlay;
+  impacts.update(dt);
   applyEnds();
   updateHud();
   if (match.isOver && match.stateTimer >= MATCH_OVER_DELAY) showMatchOver();
@@ -743,7 +771,7 @@ function loop(now) {
 
   if (orbitMode) controls.update(dt);
   else updateGameCamera(dt);
-  renderer.render(scene, camera);
+  renderFrame();
 }
 
 requestAnimationFrame(loop);

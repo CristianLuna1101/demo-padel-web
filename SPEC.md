@@ -8,7 +8,7 @@
 
 ## 2. Qué NO HACE (Prohibido inventar)
 - NO hay base de datos ni cuentas de usuario. (Ampliaciones aprobadas después: dobles 2vs2 contra IA y online 1vs1, ver sección 7.)
-- NO hay texturas externas ni archivos de audio. (Ampliación aprobada: modelo `.glb` del jugador, ver sección 8.)
+- NO hay texturas externas ni archivos de audio. (Ampliaciones aprobadas: modelo `.glb` del jugador y efectos Effekseer, ver sección 8.)
 - NO hay bundlers (Webpack/Vite) ni frameworks UI (React/Tailwind); solo Vanilla JS (ES Modules) + HTML/CSS mínimo.
 - NO hay efectos post-procesado (Bloom, SSAO) ni `MeshPhysicalMaterial`.
 
@@ -51,6 +51,6 @@
 
 ## 8. Gráficos (ampliación)
 - [x] **Paso 6 (Jugadores 3D):** `assets/modelos/jugador.glb` (≈85 KB) con esqueleto, pala en la mano derecha y clips `parado_*`, `carrera_*` (piernas y tronco por separado) y `golpe_forehand|backhand|bandeja|smash`. Se genera con `tools/modelos/build-jugador.mjs` (`cd tools/modelos && npm i && npm run build`) y se comprime con meshoptimizer (`EXT_meshopt_compression` + cuantizado). `PlayerMesh` lo carga una vez con `GLTFLoader` + `MeshoptDecoder`, lo clona con `SkeletonUtils` y lo anima con `AnimationMixer` (el golpe sigue al progreso del swing; la carrera, a la velocidad). La camiseta se tiñe con el color de cada jugador. Si el modelo no carga se usa el muñeco de piezas (`src/scene/BasicPlayerMesh.js`).
-- [ ] Paso 7: efectos de impacto y bote (Effekseer) y sonidos.
+- [x] **Paso 7 (Impactos):** `src/scene/Impacts.js` reúne efectos y sonidos de golpe de pala, bote, cristal, reja y red. Efectos con Effekseer (`src/scene/ImpactEffects.js`, runtime MIT en `assets/effekseer`, efectos CC0 en `assets/efectos`), que se descarga después de abrir la página; si no carga, el juego sigue sin efectos. Sonidos sintetizados con Web Audio (`src/audio/ImpactSounds.js`, sin archivos), con volumen por fuerza y distancia y panorama izquierda/derecha; `M` los quita o pone (se guarda en `localStorage` `padel.sonido`). Online, el servidor manda los impactos en cada foto (`fx: [[tipo, x, y, z, velocidad]]`, tipos `floor|glass|fence|net|serve`).
 - [ ] Paso 8: texturas reales de césped, cristal y reja, e iluminación.
 - [ ] Paso 9: controles táctiles para móvil.

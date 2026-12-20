@@ -1,0 +1,5 @@
+Efectos de impacto (golpe.efkefc, bote.efkefc, cristal.efkefc y Texture/) sacados de los efectos de
+ejemplo de Effekseer 1.80.8 (Sample/00_Basic: Simple_Sprite_BillBoard, Simple_Ring_Shape1, Simple_Sprite_Fixed).
+Licencia CC0. Gracias a Effekseer (https://effekseer.github.io).
+
+El runtime de assets/effekseer (EffekseerForWebGL 1.80.8) tiene licencia MIT: ver assets/effekseer/LICENSE.

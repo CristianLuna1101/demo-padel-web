@@ -50,6 +50,7 @@ export class OnlineView {
     this.me = null;
     this.match = null;
     this.events = [];
+    this.impacts = [];
     this.tickOffset = null;
     this.latestTick = 0;
     this.hasSnapshot = false;
@@ -99,6 +100,7 @@ export class OnlineView {
       setsText: m.txt[this.side],
     };
     for (const e of snap.ev) this.events.push({ ...e, rel: this.rel(e.seat), bot: this.isBot(e.seat) });
+    for (const [kind, x, y, z, speed] of snap.fx ?? []) this.impacts.push({ kind, pos: { x: x * this.s, y, z: z * this.s }, speed });
     for (const [k, p] of Object.entries(snap.p)) if (this.info[k]) this.info[k].bot = p.bot;
 
     this.#syncBall(snap, rtt, now);
@@ -219,6 +221,12 @@ export class OnlineView {
     r.charge = b.ch;
     r.side = b.sd;
     r.type = b.ty;
+  }
+
+  takeImpacts() {
+    const f = this.impacts;
+    this.impacts = [];
+    return f;
   }
 
   takeEvents() {

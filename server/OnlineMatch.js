@@ -65,6 +65,8 @@ export class OnlineMatch {
     this.match.prepareServe(this.ball, this.teams);
     this.tick = 0;
     this.events = [];
+    this.fx = [];
+    this.serveFx = false;
   }
 
   #resetSeat(seat) {
@@ -200,6 +202,12 @@ export class OnlineMatch {
     }
     const physEvents = stepBall(ball, TICK);
     match.update(TICK, ball, physEvents, teamHit.player, teamHit.ai, teams);
+    // Impactos para los efectos y sonidos de los clientes: botes, paredes, red y el saque.
+    const v = ball.vel;
+    const impact = (kind) => this.fx.push([kind, round(ball.pos.x), round(ball.pos.y), round(ball.pos.z), round(Math.hypot(v.x, v.y, v.z))]);
+    for (const e of physEvents) if (e === 'floor' || e === 'glass' || e === 'fence' || e === 'net') impact(e);
+    if (match.serveInPlay && !this.serveFx) impact('serve');
+    this.serveFx = match.serveInPlay;
     this.tick++;
   }
 
@@ -220,6 +228,8 @@ export class OnlineMatch {
     const sc = m.score;
     const events = this.events;
     this.events = [];
+    const fx = this.fx;
+    this.fx = [];
     const server = m.serverOf(this.teams);
     const p = {};
     for (const seat of this.seats) p[seat] = this.#seatState(seat);
@@ -238,6 +248,7 @@ export class OnlineMatch {
         txt: { player: sc.setsText('player'), ai: sc.setsText('ai') },
       },
       ev: events,
+      fx,
     };
   }
 }

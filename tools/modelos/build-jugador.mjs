@@ -115,7 +115,7 @@ add('skin', at(new THREE.SphereGeometry(0.026, 8, 6).scale(0.5, 1, 0.8), 0.112, 
 add('skin', at(new THREE.ConeGeometry(0.017, 0.045, 6).rotateX(-Math.PI / 2), 0, H - 0.02, -0.122), rigid('head'));
 add('dark', at(new THREE.SphereGeometry(0.012, 6, 5), -0.04, H + 0.015, -0.107), rigid('head'));
 add('dark', at(new THREE.SphereGeometry(0.012, 6, 5), 0.04, H + 0.015, -0.107), rigid('head'));
-add('hair', at(new THREE.SphereGeometry(0.122, 16, 10, 0, Math.PI * 2, Math.PI * 0.35, Math.PI * 0.4).scale(0.96, 1.08, 1.04), 0, H, 0.008), rigid('head'));
+add('hair', at(new THREE.SphereGeometry(0.124, 16, 10, -0.35, Math.PI + 0.7, Math.PI * 0.3, Math.PI * 0.42).scale(0.97, 1.08, 1.05), 0, H, 0.008), rigid('head'));
 add('cap', at(new THREE.SphereGeometry(0.126, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2.15).scale(0.97, 1.0, 1.05), 0, H + 0.03), rigid('head'));
 add('cap', at(new THREE.CylinderGeometry(0.1, 0.1, 0.012, 18, 1, false, Math.PI / 2, Math.PI).scale(1, 1, 1.25).rotateX(-0.15), 0, H + 0.045, -0.105), rigid('head'));
 add('trim', at(new THREE.SphereGeometry(0.016, 8, 6), 0, H + 0.155), rigid('head'));
