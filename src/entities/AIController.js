@@ -29,7 +29,7 @@ const NET_LOB_FACTOR = 0.3;
 const SOFT_FEET_Z = [2.2, 4];
 const FAST_SPEED = 22;
 // Subida a la red tras sacar, tras un globo o tras un buen golpe desde media pista.
-const NET_HOME = { Z: -3.6, FOLLOW_X: 0.4, FROM_Z: -6.5 };
+const NET_HOME = { Z: -3.6, FOLLOW_X: 0.4, FOLLOW_X_DOUBLES: 0.2, FROM_Z: -6.5 };
 const NET_APPROACH_SHOTS = new Set(['lob', 'bandeja', 'remate', 'flat', 'soft']);
 
 // Equilibrado con pruebas automáticas, ya con fallos del jugador (bot "jugador medio" gana ~65 % de puntos en Fácil, ~50 % en Medio, ~35 % en Difícil).
@@ -39,13 +39,21 @@ export const DIFFICULTY = {
   hard: { label: 'Difícil', reaction: 0.22, speed: 0.92, readError: 0.38, wallRead: 0.34, leaveSense: 0.95, aimError: 0.6, whiffChance: 0.05, errorChance: 0.1, power: 0.94, lobChance: 0.6, lobDeepChance: 0.15, softChance: 0.18, fastChance: 0.15, netChance: 0.3, overhead: 0.9, smashChance: 0.55, killChance: 0.5, dropChance: 0.18, contraChance: 0.45, goesOut: true },
 };
 export const DIFFICULTY_KEYS = ['easy', 'medium', 'hard'];
+// Rivales en dobles: con dos cubriendo la pista importan menos la reacción y la velocidad,
+// así que la diferencia entre niveles se marca con los fallos y la precisión.
+export const DOUBLES_ADJUST = {
+  easy: { errorChance: 0.29, aimError: 1.2 },
+  medium: { errorChance: 0.17 },
+  hard: { errorChance: 0.07, aimError: 0.5 },
+};
 
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 const rand = (min, max) => min + Math.random() * (max - min);
 const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) / 0.5;
 
 export class AIController {
-  constructor(level = 'medium') {
+  constructor(level = 'medium', { doubles = false } = {}) {
+    this.doubles = doubles;
     this.setDifficulty(level);
     this.pos = { x: HOME.x, y: 0, z: HOME.z };
     this.swingTimer = 0;
@@ -66,6 +74,9 @@ export class AIController {
     this.willWhiff = false;
     this.ballDone = false;
     this.home = { ...HOME };
+    // Dobles: carril propio (x de espera) y si esta bola le toca a él (lo decide TeamCoordinator).
+    this.laneX = HOME.x;
+    this.assigned = true;
     this.pace = 'normal';
     this.lastBallHitter = null;
   }
@@ -73,7 +84,7 @@ export class AIController {
   setDifficulty(level) {
     if (!DIFFICULTY[level]) return;
     this.level = level;
-    this.skill = DIFFICULTY[level];
+    this.skill = this.doubles ? { ...DIFFICULTY[level], ...DOUBLES_ADJUST[level] } : DIFFICULTY[level];
   }
 
   get speed() {
@@ -94,6 +105,10 @@ export class AIController {
 
     if (incoming && this.reactionTimer > 0) {
       // Todavía no ha "leído" la bola: se queda quieto.
+    } else if (incoming && !this.assigned) {
+      // La bola es del compañero: cubre su lado de la pista.
+      this.moveTarget.x = this.home.x;
+      this.moveTarget.z = this.home.z;
     } else if (incoming && this.leaving) {
       this.moveTarget.x = this.home.x;
       this.moveTarget.z = this.home.z;
@@ -264,7 +279,8 @@ export class AIController {
 
   // Lo llama MatchManager al preparar cada saque.
   newPoint() {
-    Object.assign(this.home, HOME);
+    this.home.x = this.laneX;
+    this.home.z = HOME.z;
     this.lastBallHitter = null;
   }
 
@@ -272,7 +288,9 @@ export class AIController {
     const hitter = ball.lastHitBy;
     if (hitter === 'ai' && this.lastBallHitter === null) this.#chooseHome('flat', 0); // sube tras su saque
     this.lastBallHitter = hitter;
-    this.home.x = this.home.z === NET_HOME.Z && ball.active ? clamp(ball.pos.x * NET_HOME.FOLLOW_X, BOUNDS.X_MIN, BOUNDS.X_MAX) : HOME.x;
+    const follow = this.laneX ? NET_HOME.FOLLOW_X_DOUBLES : NET_HOME.FOLLOW_X;
+    const atNet = this.home.z === NET_HOME.Z && ball.active;
+    this.home.x = atNet ? clamp(this.laneX + ball.pos.x * follow, BOUNDS.X_MIN, BOUNDS.X_MAX) : this.laneX;
   }
 
   #moveTowards(target, dt) {

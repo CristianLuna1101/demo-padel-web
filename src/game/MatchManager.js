@@ -5,6 +5,9 @@ import { MatchScore } from './Scoring.js';
 const SERVE_Z = 7.4;
 const SERVE_X = 2.2;
 const RECEIVE_Z = 8.6;
+// Dobles: el compañero del que saca espera en la red y el del que resta, en el fondo de su lado.
+const SERVER_MATE_Z = 3.2;
+const RECEIVER_MATE_Z = 7.6;
 const SERVE_HEIGHT = 1.1;
 // Se bota la bola con fuerza para que suba hasta la cintura (~0.95 m) y se golpea tras el bote.
 const SERVE_DROP_VY = -3.4;
@@ -39,8 +42,15 @@ function launchVelocity(from, target, t) {
 }
 
 export class MatchManager {
+  // teams en cada llamada: { player: [jugador, compañero?], ai: [rival, rival?] }. El jugador es teams.player[0].
   constructor({ goldenPoint = true } = {}) {
     this.score = new MatchScore({ goldenPoint });
+    // Rotación del saque en dobles: cada vez que a un equipo le vuelve a tocar sacar, saca el otro miembro.
+    this.serverIndex = { player: 0, ai: 0 };
+    this.servedBefore = { player: false, ai: false };
+    this.turnServer = null;
+    this.humanServes = false;
+    this.onNewPoint = null;
     this.state = 'SERVE_WAIT';
     this.endsSwapped = false;
     this.pauseTime = POINT_OVER_TIME;
@@ -95,19 +105,38 @@ export class MatchManager {
     return who === 'player' ? right * SERVE_X : -right * SERVE_X;
   }
 
-  prepareServe(ball, player, ai) {
-    const actors = { player, ai };
-    const server = actors[this.server];
-    const receiver = actors[rival(this.server)];
+  serverOf(teams) {
+    const team = teams[this.server];
+    return team[this.serverIndex[this.server] % team.length];
+  }
+
+  #rotateServer() {
+    const team = this.server;
+    if (team === this.turnServer) return;
+    if (this.servedBefore[team]) this.serverIndex[team] ^= 1;
+    this.servedBefore[team] = true;
+    this.turnServer = team;
+  }
+
+  prepareServe(ball, teams) {
+    this.#rotateServer();
+    const server = this.serverOf(teams);
     const sx = this.#serverX(this.server);
     const s = fieldSign(this.server);
+    this.humanServes = server === teams.player[0];
 
     server.pos.x = sx;
     server.pos.z = s * SERVE_Z;
-    receiver.pos.x = -sx;
-    receiver.pos.z = -s * RECEIVE_Z;
+    const serverMate = teams[this.server].find((m) => m !== server);
+    if (serverMate) Object.assign(serverMate.pos, { x: -sx, z: s * SERVER_MATE_Z });
+    // Resta el del lado en diagonal (cada uno tiene su lado fijo: homeLane).
+    const receivers = teams[rival(this.server)];
+    const receiver = receivers.find((m) => m.homeLane === -Math.sign(sx)) ?? receivers[0];
+    Object.assign(receiver.pos, { x: -sx, z: -s * RECEIVE_Z });
+    const receiverMate = receivers.find((m) => m !== receiver);
+    if (receiverMate) Object.assign(receiverMate.pos, { x: sx, z: -s * RECEIVER_MATE_Z });
 
-    ai.newPoint?.();
+    for (const m of [...teams.player, ...teams.ai]) m.newPoint?.();
     ball.active = false;
     resetContacts(ball);
     ball.lastHitBy = null;
@@ -120,7 +149,9 @@ export class MatchManager {
     this.hitReady = false;
     this.serveInPlay = false;
     this.endsSwapped = this.score.endsSwapped;
-    this.bannerText = this.#serveTag() + (this.server === 'player' ? 'Tu saque (Clic o Espacio)' : 'Saca la IA');
+    const who = this.humanServes ? 'Tu saque (Clic o Espacio)' : this.server === 'player' ? 'Saca tu compañero' : 'Saca la IA';
+    this.bannerText = this.#serveTag() + who;
+    this.onNewPoint?.();
   }
 
   // Clic durante la caída de la bola: se guarda y se golpea en cuanto se pueda.
@@ -143,9 +174,9 @@ export class MatchManager {
     return true;
   }
 
-  serveHit(ball, player, ai, aim = null) {
+  serveHit(ball, teams, aim = null) {
     if (this.state !== 'SERVE_BOUNCE' || ball.bounces < 1) return false;
-    const server = this.server === 'player' ? player : ai;
+    const server = this.serverOf(teams);
     const s = fieldSign(this.server);
     const boxSign = -Math.sign(server.pos.x || 1);
 
@@ -165,7 +196,7 @@ export class MatchManager {
     resetContacts(ball);
     ball.lastHitBy = this.server;
     server.swingTimer = SWING_TIME;
-    if (server === ai) Object.assign(ai.aimPos, { x: target.x, z: target.z });
+    if (!this.humanServes) Object.assign(server.aimPos, { x: target.x, z: target.z });
 
     this.serveBoxSign = boxSign;
     this.queuedAim = null;
@@ -176,11 +207,11 @@ export class MatchManager {
     return true;
   }
 
-  update(dt, ball, physEvents, playerHit, aiHit, player, ai) {
+  update(dt, ball, physEvents, playerHit, aiHit, teams) {
     this.stateTimer += dt;
 
     if (this.state === 'SERVE_WAIT') {
-      if (this.server === 'ai' && this.stateTimer >= AI_SERVE_DELAY) this.startServe(ball);
+      if (!this.humanServes && this.stateTimer >= AI_SERVE_DELAY) this.startServe(ball);
       return;
     }
 
@@ -189,17 +220,17 @@ export class MatchManager {
       this.bounceTimer = this.bounceTimer < 0 ? 0 : this.bounceTimer + dt;
       this.hitReady ||= (ball.pos.y >= SERVE_READY_Y && ball.vel.y > 0) || this.bounceTimer >= SERVE_HIT_DELAY;
       if (!this.hitReady) return;
-      if (this.server === 'player') this.bannerText = '¡Golpea! (Clic o Espacio)';
+      if (this.humanServes) this.bannerText = '¡Golpea! (Clic o Espacio)';
       const falling = ball.vel.y <= 0;
       // Si no se golpea, saque automático antes de que la bola vuelva al suelo (nunca desde el suelo).
       const late = falling && ball.pos.y + ball.vel.y * dt <= SERVE_AUTO_Y;
-      if (this.server === 'player' && this.queuedAim && (falling || late)) return this.serveHit(ball, player, ai, this.queuedAim);
-      if ((this.server === 'ai' && falling) || late || ball.bounces >= 2) this.serveHit(ball, player, ai);
+      if (this.humanServes && this.queuedAim && (falling || late)) return this.serveHit(ball, teams, this.queuedAim);
+      if ((!this.humanServes && falling) || late || ball.bounces >= 2) this.serveHit(ball, teams);
       return;
     }
 
     if (this.state === 'POINT_OVER') {
-      if (this.stateTimer >= this.pauseTime) this.prepareServe(ball, player, ai);
+      if (this.stateTimer >= this.pauseTime) this.prepareServe(ball, teams);
       return;
     }
     if (this.state === 'MATCH_OVER') return;

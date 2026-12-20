@@ -7,6 +7,8 @@ import { createBallState, stepBall, resetContacts } from './physics/PhysicsEngin
 import { PlayerMesh } from './scene/PlayerMesh.js';
 import { Player, SWING_TIME } from './entities/Player.js';
 import { AIController, DIFFICULTY, DIFFICULTY_KEYS } from './entities/AIController.js';
+import { MirroredAI } from './entities/MirroredAI.js';
+import { TeamCoordinator } from './game/TeamCoordinator.js';
 import { MatchManager } from './game/MatchManager.js';
 import { predictPlayerHit } from './game/ShotAssist.js';
 import { ShotMarker } from './scene/ShotMarker.js';
@@ -74,12 +76,25 @@ let player = new Player();
 const playerMesh = new PlayerMesh(scene, COLORS.PLAYER);
 let ai = new AIController();
 const aiMesh = new PlayerMesh(scene, 0x2563eb, false);
+// Dobles: compañero IA en tu lado y un segundo rival.
+const PARTNER_COLOR = 0xf59e0b;
+const AI2_COLOR = 0x0ea5e9;
+// Tu compañero juega siempre a nivel Medio: la dificultad elegida es la de los rivales.
+const PARTNER_LEVEL = 'medium';
+let partner = null;
+let ai2 = null;
+const partnerMesh = new PlayerMesh(scene, PARTNER_COLOR, false);
+const ai2Mesh = new PlayerMesh(scene, AI2_COLOR, false);
+partnerMesh.root.visible = false;
+ai2Mesh.root.visible = false;
+let teams = { player: [player], ai: [ai] };
+let coordinators = [];
 let match = new MatchManager();
 const shotMarker = new ShotMarker(scene);
 const NO_PREDICTION = { bounce: null, wall: null };
 let assistTimer = 0;
 let prediction = NO_PREDICTION;
-match.prepareServe(ball, player, ai);
+match.prepareServe(ball, teams);
 
 const hud = {
   setsPlayer: document.getElementById('sets-player'),
@@ -147,9 +162,9 @@ function announceShot(who, type, miss = null) {
 }
 
 function tryPlayerServe() {
-  if (appState !== 'playing' || !match.isServing || match.server !== 'player') return false;
+  if (appState !== 'playing' || !match.isServing || !match.humanServes) return false;
   if (match.state === 'SERVE_WAIT') match.startServe(ball);
-  else if (match.serveReady) match.serveHit(ball, player, ai, aim);
+  else if (match.serveReady) match.serveHit(ball, teams, aim);
   else match.queueServe(aim);
   return true;
 }
@@ -296,9 +311,10 @@ const screens = {
   paused: document.getElementById('pause'),
   over: document.getElementById('over'),
 };
-const options = { level: 'medium', goldenPoint: true };
+const options = { level: 'medium', goldenPoint: true, doubles: false };
 const levelButtons = document.querySelectorAll('[data-level]');
 const goldenButtons = document.querySelectorAll('[data-golden]');
+const modeButtons = document.querySelectorAll('[data-mode]');
 let appState = 'menu';
 
 function setAppState(next) {
@@ -317,9 +333,14 @@ function setAppState(next) {
 
 function setDifficulty(level) {
   options.level = level;
-  ai.setDifficulty(level);
+  for (const bot of [ai, ai2]) bot?.setDifficulty(level);
   setHud('difficulty', `IA: ${DIFFICULTY[ai.level].label}`);
   for (const b of levelButtons) b.classList.toggle('selected', b.dataset.level === level);
+}
+
+function setMode(doubles) {
+  options.doubles = doubles;
+  for (const b of modeButtons) b.classList.toggle('selected', (b.dataset.mode === 'doubles') === doubles);
 }
 
 function setGoldenPoint(on) {
@@ -329,9 +350,21 @@ function setGoldenPoint(on) {
 
 function startMatch() {
   player = new Player();
-  ai = new AIController(options.level);
+  ai = new AIController(options.level, { doubles: options.doubles });
+  partner = options.doubles ? new MirroredAI(PARTNER_LEVEL) : null;
+  ai2 = options.doubles ? new AIController(options.level, { doubles: true }) : null;
+  // Lado fijo de cada uno para el resto (mirando a la red): tú a la derecha, tu compañero a la izquierda.
+  player.homeLane = 1;
+  if (partner) partner.homeLane = -1;
+  ai.homeLane = options.doubles ? -1 : undefined;
+  if (ai2) ai2.homeLane = 1;
+  teams = { player: partner ? [player, partner] : [player], ai: ai2 ? [ai, ai2] : [ai] };
+  coordinators = options.doubles ? [new TeamCoordinator(1, [partner], player), new TeamCoordinator(-1, [ai, ai2])] : [];
+  partnerMesh.root.visible = !!partner;
+  ai2Mesh.root.visible = !!ai2;
   match = new MatchManager({ goldenPoint: options.goldenPoint });
-  match.prepareServe(ball, player, ai);
+  match.onNewPoint = () => coordinators.forEach((c) => c.newPoint());
+  match.prepareServe(ball, teams);
   prediction = NO_PREDICTION;
   shotLabelTimer = 0;
   helpTimer = HELP_TIME;
@@ -359,13 +392,14 @@ function showMatchOver() {
   document.getElementById('over-title').textContent = won ? '¡Has ganado!' : 'Gana la IA';
   document.getElementById('over-sets').textContent = match.score.setsText();
   document.getElementById('over-detail').textContent =
-    `Sets ${match.score.setsWon.player}-${match.score.setsWon.ai} · IA ${DIFFICULTY[ai.level].label} · ` +
+    `${options.doubles ? 'Dobles' : 'Individual'} · Sets ${match.score.setsWon.player}-${match.score.setsWon.ai} · IA ${DIFFICULTY[ai.level].label} · ` +
     (match.score.goldenPoint ? 'Punto de oro' : 'Ventaja');
   setAppState('over');
 }
 
 for (const b of levelButtons) b.addEventListener('click', () => setDifficulty(b.dataset.level));
 for (const b of goldenButtons) b.addEventListener('click', () => setGoldenPoint(b.dataset.golden === 'on'));
+for (const b of modeButtons) b.addEventListener('click', () => setMode(b.dataset.mode === 'doubles'));
 const ACTIONS = {
   start: startMatch,
   resume: togglePause,
@@ -376,6 +410,7 @@ const ACTIONS = {
 for (const b of document.querySelectorAll('[data-action]')) b.addEventListener('click', () => ACTIONS[b.dataset.action]());
 setDifficulty(options.level);
 setGoldenPoint(options.goldenPoint);
+setMode(options.doubles);
 setAppState('menu');
 
 function applyEnds() {
@@ -406,6 +441,11 @@ window.addEventListener('resize', fitCamera);
 fitCamera();
 
 let last = performance.now();
+const midpoint = (a, b) => ({ x: (a.x + b.x) / 2, y: 0, z: (a.z + b.z) / 2 });
+
+function updateBotMesh(mesh, bot) {
+  mesh.update(bot.pos, bot.aimPos, bot.swingTimer > 0 ? 1 - bot.swingTimer / SWING_TIME : 0, 0, bot.shotSide, bot.shotType);
+}
 
 function loop(now) {
   requestAnimationFrame(loop);
@@ -423,17 +463,26 @@ function loop(now) {
   input.aimZ = aim.z;
   const serving = match.isServing;
   const serveFlight = match.serveInPlay && ball.bounces === 0;
-  input.blockHit = serveFlight && match.server === 'ai';
+  // El equipo que resta no puede tocar el saque antes de que bote.
+  const blockPlayerTeam = serveFlight && match.server === 'ai';
+  const blockAiTeam = serveFlight && match.server === 'player';
+  input.blockHit = blockPlayerTeam;
   const playerHit = !serving && player.update(dt, input, ball);
   input.releaseHit = false;
-  const aiHit = !serving && !(serveFlight && match.server === 'player') && ai.update(dt, ball, player.pos);
+  for (const c of coordinators) c.update(ball);
+  const rivalsPos = partner ? midpoint(player.pos, partner.pos) : player.pos;
+  const partnerHit = !!partner && !serving && !blockPlayerTeam && !playerHit && partner.update(dt, ball, midpoint(ai.pos, ai2.pos));
+  const aiHit = !serving && !blockAiTeam && ai.update(dt, ball, rivalsPos);
+  const ai2Hit = !!ai2 && !serving && !blockAiTeam && !aiHit && ai2.update(dt, ball, rivalsPos);
   if (playerHit) announceShot('Jugador', player.lastShot, player.lastMiss);
+  if (partnerHit) announceShot('Compañero', partner.lastShot);
   if (aiHit) announceShot('IA', ai.lastShot);
+  if (ai2Hit) announceShot('IA', ai2.lastShot);
   shotLabelTimer = Math.max(0, shotLabelTimer - dt);
   if (helpTimer > 0 && (helpTimer -= dt) <= 0) updateHelp();
 
   const physEvents = stepBall(ball, dt);
-  match.update(dt, ball, physEvents, playerHit, aiHit, player, ai);
+  match.update(dt, ball, physEvents, playerHit || partnerHit, aiHit || ai2Hit, teams);
   applyEnds();
   updateHud();
   if (match.isOver && match.stateTimer >= MATCH_OVER_DELAY) showMatchOver();
@@ -449,7 +498,9 @@ function loop(now) {
 
   const swingProgress = player.swingTimer > 0 ? 1 - player.swingTimer / SWING_TIME : 0;
   playerMesh.update(player.pos, aim, swingProgress, player.charge, player.shotSide, player.shotType);
-  aiMesh.update(ai.pos, ai.aimPos, ai.swingTimer > 0 ? 1 - ai.swingTimer / SWING_TIME : 0, 0, ai.shotSide, ai.shotType);
+  updateBotMesh(aiMesh, ai);
+  if (partner) updateBotMesh(partnerMesh, partner);
+  if (ai2) updateBotMesh(ai2Mesh, ai2);
 
   if (orbitMode) controls.update(dt);
   else updateGameCamera(dt);
