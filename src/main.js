@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CourtLights } from './scene/CourtLights.js';
 import { COURT, PHYSICS, COLORS } from './config/constants.js';
 import { CourtBuilder } from './scene/CourtBuilder.js';
 import { BallMesh } from './scene/BallMesh.js';
@@ -50,6 +51,8 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.95;
 document.body.appendChild(renderer.domElement);
 
 // Efectos y sonidos de impactos. Effekseer se descarga cuando la página ya está lista.
@@ -61,12 +64,15 @@ function renderFrame() {
   impacts.draw();
 }
 
-scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+// Pabellón de noche: focos en torres, luz de cielo y suelo, y reflejos suaves para cristal y metal.
+new CourtLights().build(scene, renderer);
 
 const SUN_POS = { x: 6, y: 14, z: 8 };
-const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+const sun = new THREE.DirectionalLight(0xfff4e5, 2.0);
 sun.position.set(SUN_POS.x, SUN_POS.y, SUN_POS.z);
 sun.castShadow = true;
+sun.shadow.bias = -0.0005;
+sun.shadow.normalBias = 0.02;
 sun.shadow.mapSize.set(1024, 1024);
 const sc = sun.shadow.camera;
 sc.left = -COURT.HALF_WIDTH - 1;

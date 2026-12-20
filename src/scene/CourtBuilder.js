@@ -1,7 +1,27 @@
 import * as THREE from 'three';
 import { COURT, COLORS } from '../config/constants.js';
 
-const GROUND_COLOR = 0x1f2a24;
+const GROUND_COLOR = 0x8a8f94;
+// Texturas propias (tools/texturas/generar_texturas.py). Se cargan en segundo plano: la pista sale al momento con su color.
+const TEX_URL = new URL('../../assets/texturas/', import.meta.url).href;
+const loader = new THREE.TextureLoader();
+const ANISOTROPY = 4;
+function texture(name, { repeat = [1, 1], color = false } = {}) {
+  const t = loader.load(`${TEX_URL}${name}`);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(repeat[0], repeat[1]);
+  t.anisotropy = ANISOTROPY;
+  if (color) t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+// UV en metros: una sola textura repetida sirve para paños de cualquier tamaño.
+function uvMeters(geo, w, h, tile) {
+  const uv = geo.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) * w) / tile, (uv.getY(i) * h) / tile);
+  return geo;
+}
+const FENCE_TILE = 0.2;
+const NET_TILE = 0.18;
 
 export class CourtBuilder {
   build(scene) {
@@ -26,7 +46,7 @@ export class CourtBuilder {
   #buildFloor(group) {
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(60, 60),
-      new THREE.MeshStandardMaterial({ color: GROUND_COLOR, roughness: 1, metalness: 0 })
+      new THREE.MeshStandardMaterial({ color: GROUND_COLOR, map: texture('hormigon.jpg', { repeat: [15, 15], color: true }), roughness: 0.95, metalness: 0 })
     );
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = -0.02;
@@ -34,7 +54,13 @@ export class CourtBuilder {
 
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(COURT.WIDTH, COURT.LENGTH),
-      new THREE.MeshStandardMaterial({ color: COLORS.FLOOR, roughness: 0.9, metalness: 0 })
+      new THREE.MeshStandardMaterial({
+        map: texture('cesped.jpg', { repeat: [5, 10], color: true }),
+        normalMap: texture('cesped_normal.jpg', { repeat: [5, 10] }),
+        normalScale: new THREE.Vector2(0.45, 0.45),
+        roughness: 0.92,
+        metalness: 0,
+      })
     );
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
@@ -42,7 +68,7 @@ export class CourtBuilder {
   }
 
   #buildLines(group) {
-    const mat = new THREE.MeshBasicMaterial({ color: COLORS.LINE });
+    const mat = new THREE.MeshStandardMaterial({ color: COLORS.LINE, roughness: 0.85, metalness: 0 });
     const w = COURT.LINE_WIDTH;
     const y = COURT.LINE_HEIGHT;
     const addLine = (sx, sz, x, z) => {
@@ -74,8 +100,19 @@ export class CourtBuilder {
 
     const net = new THREE.Mesh(
       geo,
-      new THREE.MeshBasicMaterial({ color: COLORS.NET, wireframe: true, transparent: true, opacity: 0.8 })
+      new THREE.MeshStandardMaterial({
+        color: 0x2a2a2a,
+        map: texture('reja.png', { color: true }),
+        transparent: true,
+        depthWrite: false,
+        alphaTest: 0.02,
+        side: THREE.DoubleSide,
+        roughness: 0.9,
+      })
     );
+    uvMeters(geo, WIDTH, 1, NET_TILE);
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setY(i, (pos.getY(i) / NET_TILE));
     net.position.z = NET.Z;
     group.add(net);
 
@@ -105,9 +142,11 @@ export class CourtBuilder {
     const mat = new THREE.MeshStandardMaterial({
       color: COLORS.GLASS,
       transparent: true,
-      opacity: 0.18,
-      roughness: 0.1,
+      opacity: 0.13,
+      alphaMap: texture('cristal.jpg', { repeat: [3, 1.2] }),
+      roughness: 0.05,
       metalness: 0,
+      envMapIntensity: 0.7,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
@@ -142,11 +181,15 @@ export class CourtBuilder {
   #buildFences(group) {
     const { FENCE, HALF_WIDTH, DOOR } = COURT;
     const len = FENCE.Z_MAX - FENCE.Z_MIN;
-    const meshMat = new THREE.MeshBasicMaterial({
+    const meshMat = new THREE.MeshStandardMaterial({
       color: COLORS.FENCE,
-      wireframe: true,
+      map: texture('reja.png', { color: true }),
       transparent: true,
-      opacity: 0.55,
+      depthWrite: false,
+      alphaTest: 0.02,
+      side: THREE.DoubleSide,
+      metalness: 0.55,
+      roughness: 0.45,
     });
     const frameMat = new THREE.MeshStandardMaterial({ color: COLORS.FRAME, metalness: 0.7, roughness: 0.4 });
     const postGeo = new THREE.BoxGeometry(FENCE.FRAME_SIZE, FENCE.HEIGHT, FENCE.FRAME_SIZE);
@@ -161,7 +204,7 @@ export class CourtBuilder {
     ].map((p) => {
       const w = p.z1 - p.z0;
       const h = FENCE.HEIGHT - p.y0;
-      const geo = new THREE.PlaneGeometry(w, h, Math.round(w / FENCE.MESH_SIZE), Math.round(h / FENCE.MESH_SIZE));
+      const geo = uvMeters(new THREE.PlaneGeometry(w, h), w, h, FENCE_TILE);
       return { geo, zc: p.z0 + w / 2, yc: p.y0 + h / 2 };
     });
 
