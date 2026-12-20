@@ -17,6 +17,27 @@ export function resolveServerUrls() {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const wsUrl = (base) => `${base.replace(/^http/, 'ws')}/ws`;
+
+function probeSocket(base) {
+  return new Promise((resolve) => {
+    let ws;
+    const done = (ok) => {
+      clearTimeout(timer);
+      if (ws) ws.onopen = ws.onerror = ws.onclose = null;
+      try { ws?.close(); } catch {}
+      resolve(ok);
+    };
+    const timer = setTimeout(() => done(false), HEALTH_TIMEOUT);
+    try {
+      ws = new WebSocket(wsUrl(base));
+    } catch {
+      return done(false);
+    }
+    ws.onopen = () => done(true);
+    ws.onerror = ws.onclose = () => done(false);
+  });
+}
 
 export class NetClient {
   constructor(urls) {
@@ -35,7 +56,8 @@ export class NetClient {
     this.handlers[type] = fn;
   }
 
-  // Llama a /health (de cada servidor posible, por turnos) hasta que uno responde.
+  // Pregunta a cada servidor posible, por turnos, hasta que uno responde. Si algo del navegador
+  // (p. ej. una extensión) bloquea la petición web, se prueba directamente con el WebSocket.
   async wake(onProgress) {
     const start = performance.now();
     let tries = 0;
@@ -48,13 +70,19 @@ export class NetClient {
       const ctrl = new AbortController();
       const t = setTimeout(() => ctrl.abort(), HEALTH_TIMEOUT);
       try {
-        const res = await fetch(`${url}/health`, { cache: 'no-store', signal: ctrl.signal });
+        const res = await fetch(`${url}/estado`, { cache: 'no-store', signal: ctrl.signal });
         if (res.ok && (await res.json()).ok) {
           this.baseUrl = url;
           return (performance.now() - start) / 1000;
         }
+        throw new Error('estado');
       } catch {
-        // Servidor arrancando o sin respuesta: se reintenta.
+        // Servidor arrancando, sin respuesta o petición bloqueada: se prueba el WebSocket y se reintenta.
+        clearTimeout(t);
+        if (!this.cancelled && (await probeSocket(url))) {
+          this.baseUrl = url;
+          return (performance.now() - start) / 1000;
+        }
       } finally {
         clearTimeout(t);
       }
@@ -64,7 +92,7 @@ export class NetClient {
   }
 
   connect() {
-    const url = `${this.baseUrl.replace(/^http/, 'ws')}/ws`;
+    const url = wsUrl(this.baseUrl);
     return new Promise((resolve, reject) => {
       const ws = new WebSocket(url);
       this.ws = ws;

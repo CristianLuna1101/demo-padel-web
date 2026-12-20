@@ -132,7 +132,8 @@ function handle(ws, msg) {
 
 async function serveStatic(req, res) {
   const url = new URL(req.url, 'http://x');
-  if (url.pathname === '/health') {
+  // /health lo usa Render; el juego pregunta a /estado (algunas extensiones bloquean /health).
+  if (url.pathname === '/health' || url.pathname === '/estado') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
     return res.end(JSON.stringify({ ok: true, rooms: rooms.size }));
   }
