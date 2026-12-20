@@ -16,7 +16,7 @@ const SNAPSHOT_EVERY = 2;
 const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const ROOM_IDLE_MS = 30 * 60 * 1000;
 const HEARTBEAT_MS = 15000;
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.glb': 'model/gltf-binary' };
 
 export const rooms = new Map();
 const LEVELS = new Set(['easy', 'medium', 'hard']);
@@ -292,7 +292,10 @@ async function serveStatic(req, res) {
   }
   const path = url.pathname === '/' ? '/index.html' : decodeURIComponent(url.pathname);
   const file = normalize(join(ROOT, path));
-  const allowed = path === '/index.html' || (path.startsWith('/src/') && file.startsWith(join(ROOT, 'src')));
+  const allowed =
+    path === '/index.html' ||
+    (path.startsWith('/src/') && file.startsWith(join(ROOT, 'src'))) ||
+    (path.startsWith('/assets/') && file.startsWith(join(ROOT, 'assets')));
   if (!allowed) {
     res.writeHead(404);
     return res.end('No encontrado');

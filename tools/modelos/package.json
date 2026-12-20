@@ -1,0 +1,14 @@
+{
+  "name": "padel-modelos",
+  "private": true,
+  "type": "module",
+  "description": "Genera assets/modelos/jugador.glb (jugador con esqueleto, animaciones y pala) comprimido con meshoptimizer",
+  "scripts": { "build": "node build-jugador.mjs" },
+  "dependencies": {
+    "three": "0.170.0",
+    "@gltf-transform/core": "^4.1.0",
+    "@gltf-transform/extensions": "^4.1.0",
+    "@gltf-transform/functions": "^4.1.0",
+    "meshoptimizer": "^0.22.0"
+  }
+}

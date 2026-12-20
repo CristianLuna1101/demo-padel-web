@@ -8,7 +8,7 @@
 
 ## 2. Qué NO HACE (Prohibido inventar)
 - NO hay base de datos ni cuentas de usuario. (Ampliaciones aprobadas después: dobles 2vs2 contra IA y online 1vs1, ver sección 7.)
-- NO hay carga de modelos `.glb/.gltf`, texturas externas ni archivos de audio (todo es geometría procedural de Three.js).
+- NO hay texturas externas ni archivos de audio. (Ampliación aprobada: modelo `.glb` del jugador, ver sección 8.)
 - NO hay bundlers (Webpack/Vite) ni frameworks UI (React/Tailwind); solo Vanilla JS (ES Modules) + HTML/CSS mínimo.
 - NO hay efectos post-procesado (Bloom, SSAO) ni `MeshPhysicalMaterial`.
 
@@ -29,7 +29,7 @@
 - `src/config/constants.js`: Exporta `COURT`, `PHYSICS`, `PLAYER`, `COLORS`.
 - `src/scene/CourtBuilder.js`: `class CourtBuilder { build(scene) }`
 - `src/scene/BallMesh.js`: `class BallMesh { constructor(scene); update(pos) }`
-- `src/scene/PlayerMesh.js`: `class PlayerMesh { constructor(scene, color); update(pos, aimPos, swingProgress) }`
+- `src/scene/PlayerMesh.js`: `class PlayerMesh { static preload(); constructor(scene, color, showAimMarker); update(pos, aimPos, swingProgress, charge, shotSide, shotType) }`
 - `src/physics/PhysicsEngine.js`: `stepBall(ball, dt)` -> ejecuta 4 sub-steps, muta `ball` y retorna array de eventos `['floor'|'glass'|'fence'|'net']`.
 - `src/entities/Player.js`: `class Player` (`pos: {x, y, z}`) -> `update(dt, input, ball)` con `input = { moveX, moveZ, aimX, aimZ, hitType: 'flat'|'lob', isCharging, releaseHit }`. Retorna `true` si golpea.
 - `src/entities/AIController.js`: `class AIController` (`pos: {x, y, z}`) -> `update(dt, ball)` predice trayectoria y golpea en `Z < 0`. Retorna `true` si golpea.
@@ -48,3 +48,9 @@
 - Puestos `p0`/`p1` (equipo Rojo, `player`, Z > 0) y `a0`/`a1` (Azul, `ai`, Z < 0). Los de Azul juegan con `src/entities/MirroredPlayer.js`: ven la pista girada 180° y sus controles llegan ya en su sistema. Sala de hasta 4: el anfitrión elige 1vs1 o 2vs2, completar con bots (huecos con `AIController`/`MirroredAI` y `TeamCoordinator`) y empieza; cada uno puede cambiar de equipo. Si alguien se va en dobles le sustituye un bot; si se va el anfitrión se cierra la sala. Cada jugador pone su nombre (se guarda en `localStorage`, el servidor lo limpia, máximo 16 letras, sin repetidos ni "Bot"; sin nombre queda "Jugador N"); se ve en la sala, el marcador, los saques, los golpes y encima de cada jugador.
 - Cliente: `src/net/NetClient.js` (dirección del servidor `ONLINE_SERVER` o `?server=`), `src/net/OnlineLobby.js` (pantalla de carga mientras despierta Render, crear/unirse, enlace `?sala=ABCD`), `src/net/OnlineView.js` (predicción del propio movimiento con corrección, bola adelantada en tu campo y suavizada, rival interpolado).
 - Despliegue: `render.yaml` (Render, plan gratis). El juego puede seguir en GitHub Pages.
+
+## 8. Gráficos (ampliación)
+- [x] **Paso 6 (Jugadores 3D):** `assets/modelos/jugador.glb` (≈85 KB) con esqueleto, pala en la mano derecha y clips `parado_*`, `carrera_*` (piernas y tronco por separado) y `golpe_forehand|backhand|bandeja|smash`. Se genera con `tools/modelos/build-jugador.mjs` (`cd tools/modelos && npm i && npm run build`) y se comprime con meshoptimizer (`EXT_meshopt_compression` + cuantizado). `PlayerMesh` lo carga una vez con `GLTFLoader` + `MeshoptDecoder`, lo clona con `SkeletonUtils` y lo anima con `AnimationMixer` (el golpe sigue al progreso del swing; la carrera, a la velocidad). La camiseta se tiñe con el color de cada jugador. Si el modelo no carga se usa el muñeco de piezas (`src/scene/BasicPlayerMesh.js`).
+- [ ] Paso 7: efectos de impacto y bote (Effekseer) y sonidos.
+- [ ] Paso 8: texturas reales de césped, cristal y reja, e iluminación.
+- [ ] Paso 9: controles táctiles para móvil.

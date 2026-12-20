@@ -74,6 +74,7 @@ const ball = createBallState();
 const ballMesh = new BallMesh(scene);
 ballMesh.update(ball.pos);
 
+await PlayerMesh.preload();
 let player = new Player();
 const playerMesh = new PlayerMesh(scene, COLORS.PLAYER);
 let ai = new AIController();
