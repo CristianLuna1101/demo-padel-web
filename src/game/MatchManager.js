@@ -128,7 +128,7 @@ export class MatchManager {
     const server = this.serverOf(teams);
     const sx = this.#serverX(this.server);
     const s = fieldSign(this.server);
-    this.humanServes = server === teams.player[0] || !!server.human;
+    this.humanServes = this.online ? !!server.human : server === teams.player[0];
 
     server.pos.x = sx;
     server.pos.z = s * SERVE_Z;

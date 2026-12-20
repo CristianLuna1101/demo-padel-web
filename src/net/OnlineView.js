@@ -7,7 +7,8 @@ import { Player } from '../entities/Player.js';
 // - en tu campo la bola se adelanta con la física local hasta el instante en que tus controles llegarán
 //   al servidor; junto al rival va sin adelantar, para que su golpe no la haga saltar atrás.
 //   Entre medias el adelanto cambia poco a poco y los saltos al corregirla se suavizan;
-// - el rival se interpola entre las últimas posiciones recibidas.
+// - los demás (compañero y rivales) se interpolan entre las últimas posiciones recibidas.
+// Puestos: p0/p1 equipo Rojo ('player' en el servidor), a0/a1 equipo Azul ('ai').
 const TICK_RATE = 60;
 const BALL_SMOOTH = 0.07;
 const BALL_SNAP = 3;
@@ -21,11 +22,24 @@ const STEP = 1 / 60;
 const SERVING = new Set(['SERVE_WAIT', 'SERVE_BOUNCE']);
 
 const decay = (dt, tau) => Math.exp(-dt / tau);
+const seatTeam = (seat) => (seat[0] === 'p' ? 'player' : 'ai');
 
 export class OnlineView {
-  constructor(side) {
-    this.side = side;
-    this.s = side === 'player' ? 1 : -1;
+  // seats: { p0: { name, bot }, a0: ..., p1?: ..., a1?: ... } tal como llega en el mensaje de inicio.
+  constructor(seat, seats) {
+    this.seat = seat;
+    this.side = seatTeam(seat);
+    this.s = this.side === 'player' ? 1 : -1;
+    this.info = seats;
+    this.others = Object.keys(seats)
+      .filter((k) => k !== seat)
+      .map((k) => ({
+        seat: k,
+        rel: seatTeam(k) === this.side ? 'mate' : 'rival',
+        buffer: [],
+        pos: { x: 0, y: 0, z: seatTeam(k) === this.side ? 7.5 : -7.5 },
+        aim: { x: 0, z: 0 }, swing: 0, charge: 0, side: 'forehand', type: 'flat',
+      }));
     this.ball = { pos: { x: 0, y: 1, z: 0 }, vel: { x: 0, y: 0, z: 0 }, radius: 0.0335, bounces: 0, walls: 0, lastWall: null, rolling: false, spin: null, lastHitBy: null, active: false, predict: true };
     this.ballOffset = { x: 0, y: 0, z: 0 };
     this.ballDisplay = { x: 0, y: 1, z: 0 };
@@ -33,8 +47,6 @@ export class OnlineView {
     this.meDisplay = { x: 0, y: 0, z: 7.5 };
     this.ghost = new Player();
     this.history = [];
-    this.rivalBuffer = [];
-    this.rival = { pos: { x: 0, y: 0, z: -7.5 }, aim: { x: 0, z: 6 }, swing: 0, charge: 0, side: 'forehand', type: 'flat' };
     this.me = null;
     this.match = null;
     this.events = [];
@@ -46,6 +58,15 @@ export class OnlineView {
   team(t) {
     if (t == null) return null;
     return t === this.side ? 'player' : 'ai';
+  }
+
+  rel(seat) {
+    if (seat === this.seat) return 'me';
+    return seatTeam(seat) === this.side ? 'mate' : 'rival';
+  }
+
+  isBot(seat) {
+    return !!this.info[seat]?.bot;
   }
 
   #pair(obj) {
@@ -73,18 +94,22 @@ export class OnlineView {
 
     this.match = {
       st: m.st, tm: m.tm, rdy: m.rdy, inPlay: m.inPlay, tag: m.tag, ban: m.ban, ends: m.ends, stag: m.stag,
-      srv: this.team(m.srv), win: this.team(m.win), golden: m.golden,
+      srv: this.team(m.srv), srvRel: m.srvSeat ? this.rel(m.srvSeat) : null, win: this.team(m.win), golden: m.golden,
       sets: m.sets.map((x) => this.#pair(x)), games: this.#pair(m.games), pts: this.#pair(m.pts), won: this.#pair(m.won),
       setsText: m.txt[this.side],
     };
-    for (const e of snap.ev) this.events.push({ ...e, side: this.team(e.side) });
+    for (const e of snap.ev) this.events.push({ ...e, rel: this.rel(e.seat), bot: this.isBot(e.seat) });
+    for (const [k, p] of Object.entries(snap.p)) if (this.info[k]) this.info[k].bot = p.bot;
 
     this.#syncBall(snap, rtt, now);
-    this.me = snap.p[this.side];
+    this.me = snap.p[this.seat];
     this.#reconcile(player);
-    const r = snap.p[this.side === 'player' ? 'ai' : 'player'];
-    this.rivalBuffer.push({ k: snap.k, x: r.x * s, z: r.z * s, ax: r.ax * s, az: r.az * s, sw: r.sw, ch: r.ch, sd: r.sd, ty: r.ty });
-    if (this.rivalBuffer.length > 30) this.rivalBuffer.shift();
+    for (const o of this.others) {
+      const r = snap.p[o.seat];
+      if (!r) continue;
+      o.buffer.push({ k: snap.k, x: r.x * s, z: r.z * s, ax: r.ax * s, az: r.az * s, sw: r.sw, ch: r.ch, sd: r.sd, ty: r.ty });
+      if (o.buffer.length > 30) o.buffer.shift();
+    }
     this.hasSnapshot = true;
   }
 
@@ -104,7 +129,9 @@ export class OnlineView {
     b.lastHitBy = this.team(snap.bh);
     // Adelanto: lo que tarda la foto en llegar + lo que tardan tus controles en llegar al servidor.
     if (b.active) {
-      const rz = Math.min(this.rival.pos.z, -1);
+      // Desde el rival más cercano a la red hacia atrás, sin adelanto.
+      const rivals = this.others.filter((o) => o.rel === 'rival');
+      const rz = Math.min(-1, Math.max(...rivals.map((o) => o.pos.z)));
       const f = Math.min(1, Math.max(0, (b.pos.z - rz) / (FULL_LEAD_Z - rz)));
       let lead = Math.min(MAX_LEAD, rtt + STEP / 2) * f;
       while (lead > 1e-4 && b.active) {
@@ -164,11 +191,11 @@ export class OnlineView {
     this.meOffset.z *= km;
     Object.assign(this.meDisplay, { x: player.pos.x + this.meOffset.x, y: 0, z: player.pos.z + this.meOffset.z });
 
-    this.#interpolateRival(now);
+    for (const o of this.others) this.#interpolate(o, now);
   }
 
-  #interpolateRival(now) {
-    const buf = this.rivalBuffer;
+  #interpolate(r, now) {
+    const buf = r.buffer;
     if (!buf.length) return;
     const k = Math.min(this.latestTick, (now / 1000) * TICK_RATE + this.tickOffset - RIVAL_DELAY_TICKS);
     let a = buf[0];
@@ -182,14 +209,13 @@ export class OnlineView {
     }
     const t = b.k > a.k ? Math.min(1, Math.max(0, (k - a.k) / (b.k - a.k))) : 1;
     const lerp = (p, q) => p + (q - p) * t;
-    const r = this.rival;
     const jump = Math.hypot(b.x - a.x, b.z - a.z) > 2;
     const src = jump ? b : null;
     r.pos.x = src ? b.x : lerp(a.x, b.x);
     r.pos.z = src ? b.z : lerp(a.z, b.z);
     r.aim.x = lerp(a.ax, b.ax);
     r.aim.z = lerp(a.az, b.az);
-    r.swing = b.sw;
+    r.swing = b.sw > 0 && a.sw > 0 ? lerp(a.sw, b.sw) : b.sw;
     r.charge = b.ch;
     r.side = b.sd;
     r.type = b.ty;

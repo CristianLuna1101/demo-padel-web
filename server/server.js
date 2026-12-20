@@ -3,9 +3,10 @@ import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { OnlineMatch, TICK, SIDES } from './OnlineMatch.js';
+import { OnlineMatch, TICK, SEATS } from './OnlineMatch.js';
 
-// Servidor del modo online: salas privadas con código de 4 letras y partido autoritativo a 60 Hz.
+// Servidor del modo online: salas privadas con código de 4 letras (1 contra 1 o 2 contra 2, con bots
+// si faltan personas) y partido autoritativo a 60 Hz.
 // También sirve el juego (index.html y src/) para poder probarlo todo en http://localhost:3000.
 const PORT = Number(process.env.PORT) || 3000;
 // Retardo artificial (ms, cada sentido) para probar cómo se juega con mala conexión.
@@ -18,7 +19,10 @@ const HEARTBEAT_MS = 15000;
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json' };
 
 export const rooms = new Map();
-const other = (side) => (side === 'player' ? 'ai' : 'player');
+const LEVELS = new Set(['easy', 'medium', 'hard']);
+// Orden en que se sientan los que entran: primero el equipo contrario al anfitrión, luego su compañero.
+const JOIN_ORDER = { '1v1': ['a0'], '2v2': ['a0', 'p1', 'a1'] };
+const MODE_SEATS = { '1v1': ['p0', 'a0'], '2v2': SEATS };
 
 function newCode() {
   for (let i = 0; i < 1000; i++) {
@@ -36,26 +40,120 @@ function send(ws, msg) {
   else ws.send(data);
 }
 
+// Sala: hasta 4 personas (2 contra 2) o 2 (1 contra 1). El anfitrión elige modo, bots y cuándo empezar.
 class Room {
-  constructor(code, golden) {
+  constructor(code, host, { golden, level }) {
     this.code = code;
     this.golden = golden;
-    this.clients = { player: null, ai: null };
+    this.level = level;
+    this.mode = '1v1';
+    this.bots = false;
+    this.host = host;
+    this.seats = { p0: host, p1: null, a0: null, a1: null };
+    this.names = new Map([[host, 'Jugador 1']]);
+    this.nextName = 2;
     this.match = null;
-    this.rematch = { player: false, ai: false };
+    this.rematch = new Set();
     this.timer = null;
     this.created = Date.now();
   }
 
+  get clients() {
+    return SEATS.map((s) => this.seats[s]).filter(Boolean);
+  }
+
+  seatOf(ws) {
+    return SEATS.find((s) => this.seats[s] === ws) ?? null;
+  }
+
+  get humans() {
+    return this.clients.length;
+  }
+
+  // Se puede empezar con todos los puestos ocupados, o con al menos 2 personas si se completa con bots.
+  get canStart() {
+    const needed = MODE_SEATS[this.mode].length;
+    return !this.match && (this.humans === needed || (this.bots && this.mode === '2v2' && this.humans >= 2));
+  }
+
+  get waitText() {
+    const free = MODE_SEATS[this.mode].length - this.humans;
+    if (this.canStart) return free > 0 ? `Listo: ${free === 1 ? 'el hueco libre lo ocupa un bot' : `los ${free} huecos libres los ocupan bots`}` : 'Listos para jugar';
+    if (this.mode === '2v2' && this.bots) return 'Hace falta al menos otra persona';
+    return free === 1 ? 'Falta 1 jugador' : `Faltan ${free} jugadores`;
+  }
+
   broadcast(msg) {
-    for (const side of SIDES) send(this.clients[side], msg);
+    for (const ws of this.clients) send(ws, msg);
+  }
+
+  sendLobby() {
+    const seats = {};
+    for (const s of MODE_SEATS[this.mode]) seats[s] = this.seats[s] ? this.names.get(this.seats[s]) : null;
+    for (const ws of this.clients) {
+      send(ws, {
+        t: 'lobby', code: this.code, mode: this.mode, bots: this.bots, seats, you: this.seatOf(ws),
+        host: ws === this.host, canStart: this.canStart, wait: this.waitText, playing: !!this.match,
+      });
+    }
+  }
+
+  join(ws) {
+    const seat = JOIN_ORDER[this.mode].find((s) => !this.seats[s]);
+    if (!seat) return false;
+    this.seats[seat] = ws;
+    this.names.set(ws, `Jugador ${this.nextName++}`);
+    ws.room = this;
+    return true;
+  }
+
+  // Cambiar de equipo: al primer puesto libre del otro equipo.
+  switchTeam(ws) {
+    const seat = this.seatOf(ws);
+    if (!seat || this.match) return;
+    const otherTeam = seat[0] === 'p' ? 'a' : 'p';
+    const target = MODE_SEATS[this.mode].find((s) => s[0] === otherTeam && !this.seats[s]);
+    if (!target) return send(ws, { t: 'error', msg: 'El otro equipo está completo' });
+    this.seats[seat] = null;
+    this.seats[target] = ws;
+    this.#compact();
+    this.sendLobby();
+  }
+
+  // En cada equipo, el puesto 0 se ocupa antes que el 1 (es quien saca primero y juega a la derecha).
+  #compact() {
+    for (const t of ['p', 'a']) {
+      if (!this.seats[`${t}0`] && this.seats[`${t}1`]) {
+        this.seats[`${t}0`] = this.seats[`${t}1`];
+        this.seats[`${t}1`] = null;
+      }
+    }
+  }
+
+  configure(ws, msg) {
+    if (ws !== this.host || this.match) return;
+    if (msg.mode === '1v1' || msg.mode === '2v2') {
+      if (msg.mode === '1v1' && this.humans > 2) return send(ws, { t: 'error', msg: 'Hay más de 2 personas en la sala' });
+      if (msg.mode === '1v1') {
+        // Uno en cada equipo (si estaban juntos, uno pasa al otro).
+        const [a, b] = this.clients;
+        this.seats = { p0: a ?? null, p1: null, a0: b ?? null, a1: null };
+      }
+      this.mode = msg.mode;
+    }
+    if (typeof msg.bots === 'boolean') this.bots = msg.bots;
+    this.sendLobby();
   }
 
   start() {
     this.stop();
-    this.match = new OnlineMatch({ goldenPoint: this.golden });
-    this.rematch = { player: false, ai: false };
-    this.broadcast({ t: 'start', golden: this.golden });
+    const seats = {};
+    for (const s of MODE_SEATS[this.mode]) seats[s] = this.seats[s] ? 'human' : 'bot';
+    this.match = new OnlineMatch({ goldenPoint: this.golden, seats, level: this.level });
+    this.rematch = new Set();
+    const info = {};
+    for (const s of MODE_SEATS[this.mode]) info[s] = { name: this.seats[s] ? this.names.get(this.seats[s]) : 'Bot', bot: !this.seats[s] };
+    for (const ws of this.clients) send(ws, { t: 'start', golden: this.golden, mode: this.mode, seats: info, you: this.seatOf(ws) });
     let last = performance.now();
     let acc = 0;
     this.timer = setInterval(() => {
@@ -75,58 +173,83 @@ class Room {
     this.timer = null;
   }
 
+  requestRematch(ws) {
+    if (!this.match?.match.isOver) return;
+    this.rematch.add(ws);
+    if (this.clients.every((c) => this.rematch.has(c))) return this.start();
+    this.broadcast({ t: 'rematch', ready: this.rematch.size, total: this.humans });
+  }
+
+  // Alguien se va. Si es el anfitrión, o en 1 contra 1, se cierra la sala. En dobles le sustituye un bot.
+  leave(ws) {
+    const seat = this.seatOf(ws);
+    if (!seat) return;
+    ws.room = null;
+    if (ws === this.host || (this.match && this.mode === '1v1') || this.humans <= 1) return this.close(ws);
+    this.seats[seat] = null;
+    this.rematch.delete(ws);
+    const name = this.names.get(ws);
+    if (this.match) {
+      this.match.replaceWithBot(seat);
+      this.bots = true;
+      this.broadcast({ t: 'notice', msg: `${name} se ha ido: le sustituye un bot`, seat });
+      if (this.match.match.isOver && this.clients.every((c) => this.rematch.has(c))) this.start();
+    } else {
+      this.#compact();
+    }
+    this.sendLobby();
+  }
+
   close(leaver) {
     this.stop();
     rooms.delete(this.code);
-    for (const side of SIDES) {
-      const ws = this.clients[side];
-      if (!ws) continue;
+    const hostLeft = leaver === this.host;
+    for (const ws of this.clients) {
       ws.room = null;
-      if (side !== leaver) send(ws, { t: 'left' });
+      if (ws !== leaver) send(ws, { t: 'left', msg: hostLeft ? 'El anfitrión ha cerrado la sala.' : 'Tu rival ha abandonado la partida.' });
     }
   }
 }
 
 function handle(ws, msg) {
   const room = ws.room;
+  const seat = room?.seatOf(ws);
   switch (msg.t) {
     case 'ping':
       return send(ws, { t: 'pong', c: msg.c, k: room?.match?.tick ?? 0 });
     case 'create': {
-      if (room) room.close(ws.side);
+      room?.leave(ws);
       const code = newCode();
-      const r = new Room(code, msg.golden !== false);
-      r.clients.player = ws;
+      const r = new Room(code, ws, { golden: msg.golden !== false, level: LEVELS.has(msg.level) ? msg.level : 'medium' });
       rooms.set(code, r);
       ws.room = r;
-      ws.side = 'player';
-      return send(ws, { t: 'room', code, side: 'player' });
+      return r.sendLobby();
     }
     case 'join': {
       const code = String(msg.code ?? '').toUpperCase().trim();
       const r = rooms.get(code);
       if (!r) return send(ws, { t: 'error', msg: 'No hay ninguna sala con ese código' });
-      if (r.clients.ai) return send(ws, { t: 'error', msg: 'Esa sala ya está llena' });
-      if (r.clients.player === ws) return send(ws, { t: 'error', msg: 'No puedes unirte a tu propia sala' });
-      if (room) room.close(ws.side);
-      r.clients.ai = ws;
-      ws.room = r;
-      ws.side = 'ai';
-      send(ws, { t: 'joined', code, side: 'ai' });
-      return r.start();
+      if (r === room) return;
+      if (r.match) return send(ws, { t: 'error', msg: 'Esa sala ya está jugando' });
+      room?.leave(ws);
+      if (!r.join(ws)) return send(ws, { t: 'error', msg: 'Esa sala ya está llena' });
+      return r.sendLobby();
     }
+    case 'config':
+      return room?.configure(ws, msg);
+    case 'switch':
+      return room?.switchTeam(ws);
+    case 'start':
+      if (room && ws === room.host && room.canStart) room.start();
+      return;
     case 'in':
-      return room?.match?.pushInput(ws.side, msg);
+      return seat && room.match?.pushInput(seat, msg);
     case 'serve':
-      return room?.match?.serve(ws.side, msg.aim);
-    case 'rematch': {
-      if (!room?.match?.match.isOver) return;
-      room.rematch[ws.side] = true;
-      if (room.rematch[other(ws.side)]) return room.start();
-      return send(room.clients[other(ws.side)], { t: 'rematch' });
-    }
+      return seat && room.match?.serve(seat, msg.aim);
+    case 'rematch':
+      return room?.requestRematch(ws);
     case 'leave':
-      return room?.close(ws.side);
+      return room?.leave(ws);
   }
 }
 
@@ -171,7 +294,7 @@ wss.on('connection', (ws) => {
     if (LAG_MS) setTimeout(() => handle(ws, msg), LAG_MS);
     else handle(ws, msg);
   });
-  ws.on('close', () => ws.room?.close(ws.side));
+  ws.on('close', () => ws.room?.leave(ws));
 });
 
 setInterval(() => {
@@ -184,7 +307,7 @@ setInterval(() => {
     ws.ping();
   }
   const now = Date.now();
-  for (const r of rooms.values()) if (!r.clients.ai && now - r.created > ROOM_IDLE_MS) r.close(null);
+  for (const r of rooms.values()) if (!r.match && now - r.created > ROOM_IDLE_MS) r.close(null);
 }, HEARTBEAT_MS);
 
 server.listen(PORT, () => console.log(`Servidor de pádel online en http://localhost:${PORT}${LAG_MS ? ` (retardo simulado ${LAG_MS} ms)` : ''}`));

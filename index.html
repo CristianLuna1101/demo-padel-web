@@ -58,6 +58,18 @@
     .online-panel input { font: inherit; font-size: 22px; width: 5ch; padding: 6px 10px; text-align: center; letter-spacing: 0.2em; text-transform: uppercase; color: #fff; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 8px; }
     .panel .status { min-height: 1.3em; color: #ffd166; }
     .online-panel .back { margin-top: 18px; }
+    .room-mode { margin-top: 14px; }
+    .teams { display: flex; gap: 12px; margin: 12px 0 8px; }
+    .team { flex: 1; padding: 6px 10px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.05); }
+    .team h2 { margin: 2px 0 6px; }
+    .team.red h2 { color: #ff6b75; opacity: 1; }
+    .team.blue h2 { color: #6ea0ff; opacity: 1; }
+    .team ul { list-style: none; margin: 0; padding: 0; text-align: left; font-size: 14px; }
+    .team li { padding: 3px 0; }
+    .team li.you { font-weight: 700; }
+    .team li.empty { opacity: 0.45; font-style: italic; }
+    .panel button:disabled { opacity: 0.45; cursor: default; }
+    .panel button.primary:disabled { background: rgba(255, 107, 117, 0.35); }
     .room-code { margin: 10px 0 14px; font-size: 54px; font-weight: 800; letter-spacing: 0.18em; color: #ffd166; font-variant-numeric: tabular-nums; }
     .loader { display: flex; justify-content: center; margin: 14px 0 10px; }
     .loader-court { position: relative; width: 220px; height: 86px; border-bottom: 3px solid #1f5fa8; overflow: hidden; }
@@ -126,7 +138,7 @@
           <button data-golden="on">Sí</button><button data-golden="off">No (ventaja)</button>
         </div>
         <button class="primary" data-action="start">Empezar</button>
-        <div><button class="online" data-action="online">Jugar online (1 contra 1)</button></div>
+        <div><button class="online" data-action="online">Jugar online</button></div>
         <div class="hint">Enter: empezar · 1/2/3: dificultad</div>
       </div>
     </div>
@@ -144,7 +156,7 @@
         </section>
         <section data-step="lobby" hidden>
           <h1>Jugar online</h1>
-          <p>1 contra 1 contra un amigo</p>
+          <p>1 contra 1 o 2 contra 2 con tus amigos</p>
           <button class="primary" data-online="create">Crear sala</button>
           <h2>O únete con su código</h2>
           <div class="row"><input id="join-code" maxlength="4" placeholder="ABCD" autocomplete="off" spellcheck="false"><button data-online="join">Unirse</button></div>
@@ -152,12 +164,20 @@
           <button class="back" data-online="cancel">Volver al menú</button>
         </section>
         <section data-step="waiting" hidden>
-          <h1>Sala creada</h1>
-          <p>Pásale este código a tu rival</p>
+          <h1 id="room-title">Sala creada</h1>
+          <p>Pasa este código o el enlace a tus amigos</p>
           <div class="room-code" id="room-code"></div>
           <button data-online="copy">Copiar enlace de la sala</button>
+          <div class="row room-mode"><button data-online="mode-1v1">1 contra 1</button><button data-online="mode-2v2">2 contra 2</button></div>
+          <div class="teams">
+            <div class="team red"><h2>Rojo</h2><ul id="team-p"></ul></div>
+            <div class="team blue"><h2>Azul</h2><ul id="team-a"></ul></div>
+          </div>
+          <div class="row"><button data-online="switch">Cambiar de equipo</button><button data-online="bots">Completar con bots: No</button></div>
           <p class="status" id="waiting-status"></p>
-          <button class="back" data-online="cancel">Cancelar</button>
+          <button class="primary" data-online="start">Empezar</button>
+          <p class="hint" id="room-host-wait">El anfitrión empezará la partida</p>
+          <button class="back" data-online="cancel">Salir de la sala</button>
         </section>
         <section data-step="message" hidden>
           <h1 id="online-msg-title"></h1>

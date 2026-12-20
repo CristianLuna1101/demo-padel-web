@@ -43,8 +43,8 @@
 - [x] **Capa 4 (IA):** La IA intercepta bolas en `Z < 0` y las devuelve al campo humano permitiendo peloteo continuo.
 - [x] **Capa 5 (Partido):** Saque funcional, detección de doble bote/red y marcador actualizándose en pantalla.
 
-## 7. Modo online 1vs1 (ampliación)
+## 7. Modo online 1vs1 y 2vs2 (ampliación)
 - `server/server.js` (Node + `ws`, `npm start`, puerto `PORT` o 3000): salas privadas con código de 4 letras, `/health` para despertar el servidor y partido autoritativo a 60 Hz (`server/OnlineMatch.js`) que reutiliza `src/physics`, `src/entities` y `src/game` sin cambios de reglas. Fotos del estado a 30 Hz. También sirve el juego para probar en `http://localhost:3000`. `LAG_MS` simula retardo.
-- Quien crea la sala es `player` (Z > 0); quien se une es `ai` (Z < 0) y juega con `src/entities/MirroredPlayer.js`: ve la pista girada 180° y sus controles llegan ya en su sistema.
+- Puestos `p0`/`p1` (equipo Rojo, `player`, Z > 0) y `a0`/`a1` (Azul, `ai`, Z < 0). Los de Azul juegan con `src/entities/MirroredPlayer.js`: ven la pista girada 180° y sus controles llegan ya en su sistema. Sala de hasta 4: el anfitrión elige 1vs1 o 2vs2, completar con bots (huecos con `AIController`/`MirroredAI` y `TeamCoordinator`) y empieza; cada uno puede cambiar de equipo. Si alguien se va en dobles le sustituye un bot; si se va el anfitrión se cierra la sala.
 - Cliente: `src/net/NetClient.js` (dirección del servidor `ONLINE_SERVER` o `?server=`), `src/net/OnlineLobby.js` (pantalla de carga mientras despierta Render, crear/unirse, enlace `?sala=ABCD`), `src/net/OnlineView.js` (predicción del propio movimiento con corrección, bola adelantada en tu campo y suavizada, rival interpolado).
 - Despliegue: `render.yaml` (Render, plan gratis). El juego puede seguir en GitHub Pages.

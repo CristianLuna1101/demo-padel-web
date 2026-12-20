@@ -32,13 +32,14 @@ const wsUrl = (base) => `${base.replace(/^http/, 'ws')}/ws`;
 function probeSocket(base) {
   return new Promise((resolve) => {
     let ws;
+    let timer = null;
     const done = (ok) => {
       clearTimeout(timer);
       if (ws) ws.onopen = ws.onerror = ws.onclose = null;
       try { ws?.close(); } catch {}
       resolve(ok);
     };
-    const timer = setTimeout(() => done(false), HEALTH_TIMEOUT);
+    timer = setTimeout(() => done(false), HEALTH_TIMEOUT);
     try {
       ws = new WebSocket(wsUrl(base));
     } catch {

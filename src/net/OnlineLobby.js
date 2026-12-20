@@ -6,7 +6,8 @@ const TIPS = [
   'Clic derecho: globo · Shift + clic: dejada · Q + clic: contrapared.',
   'Con la bola alta: carga corta para bandeja, larga para remate.',
   'Cuando la bola sale por la puerta puedes salir a por ella.',
-  'Pásale a tu rival el enlace de la sala y entrará directo.',
+  'Pasa el enlace de la sala y tus amigos entrarán directos.',
+  'En 2 contra 2 puedes completar los huecos con bots.',
 ];
 const TIP_EVERY = 5;
 const SLOW_AFTER = 10;
@@ -18,14 +19,16 @@ const CODE_RE = /^[A-Z]{4}$/;
 const $ = (id) => document.getElementById(id);
 
 export class OnlineLobby {
-  constructor({ onShow, onStart, onExit, getGolden }) {
+  constructor({ onShow, onStart, onExit, getGolden, getLevel }) {
+    this.getLevel = getLevel;
     this.onShow = onShow;
     this.onStart = onStart;
     this.onExit = onExit;
     this.getGolden = getGolden;
     this.net = null;
-    this.side = null;
+    this.seat = null;
     this.code = null;
+    this.room = null;
     this.retry = null;
     this.inMatch = false;
     this.screen = $('online');
@@ -46,8 +49,12 @@ export class OnlineLobby {
   #action(a) {
     if (a === 'create') {
       this.#status('lobby-status', 'Creando sala…');
-      return this.net?.send({ t: 'create', golden: this.getGolden() });
+      return this.net?.send({ t: 'create', golden: this.getGolden(), level: this.getLevel() });
     }
+    if (a === 'mode-1v1' || a === 'mode-2v2') return this.net?.send({ t: 'config', mode: a.slice(5) });
+    if (a === 'bots') return this.net?.send({ t: 'config', bots: !this.room?.bots });
+    if (a === 'switch') return this.net?.send({ t: 'switch' });
+    if (a === 'start') return this.net?.send({ t: 'start' });
     if (a === 'join') return this.#join($('join-code').value);
     if (a === 'copy') return this.#copyLink();
     if (a === 'retry') return this.retry?.();
@@ -77,7 +84,8 @@ export class OnlineLobby {
   async #copyLink() {
     try {
       await navigator.clipboard.writeText(this.link);
-      this.#status('waiting-status', 'Enlace copiado. Esperando a tu rival…');
+      this.#status('waiting-status', 'Enlace copiado');
+      setTimeout(() => this.room && this.#status('waiting-status', this.room.wait), 1500);
     } catch {
       this.#status('waiting-status', `Enlace: ${this.link}`);
     }
@@ -143,33 +151,67 @@ export class OnlineLobby {
   }
 
   #bind(net) {
-    net.on('room', (m) => {
-      this.code = m.code;
-      this.side = m.side;
-      $('room-code').textContent = m.code;
-      this.#status('waiting-status', 'Esperando a tu rival…');
-      this.#step('waiting');
+    net.on('lobby', (m) => this.#renderRoom(m));
+    net.on('error', (m) => {
+      this.#status('lobby-status', m.msg);
+      if (this.room) this.#status('waiting-status', m.msg);
     });
-    net.on('joined', (m) => {
-      this.code = m.code;
-      this.side = m.side;
-    });
-    net.on('error', (m) => this.#status('lobby-status', m.msg));
     net.on('start', (m) => {
       this.inMatch = true;
-      this.onStart(this.side, net, m);
+      this.seat = m.you;
+      this.onStart(m.you, net, m);
     });
-    net.on('left', () => {
+    net.on('left', (m) => {
       this.inMatch = false;
+      this.room = null;
       this.retry = () => this.#step('lobby');
-      this.#message('Tu rival se ha ido', 'Tu rival ha abandonado la partida.', true, 'Otra sala');
+      this.#message('Partida terminada', m.msg ?? 'Tu rival ha abandonado la partida.', true, 'Otra sala');
     });
     net.on('close', () => {
       if (this.net !== net) return;
       this.inMatch = false;
+      this.room = null;
       this.retry = () => this.open();
       this.#message('Conexión perdida', 'Se ha cortado la conexión con el servidor.', true);
     });
+  }
+
+  // Sala: código, modo, quién está en cada equipo, bots y botón de empezar (solo el anfitrión).
+  #renderRoom(m) {
+    this.room = m;
+    this.code = m.code;
+    this.seat = m.you;
+    if (m.playing) return;
+    $('room-code').textContent = m.code;
+    $('room-title').textContent = m.host ? 'Sala creada' : 'Estás en la sala';
+    for (const b of this.screen.querySelectorAll('[data-online^="mode-"]')) {
+      b.classList.toggle('selected', b.dataset.online === `mode-${m.mode}`);
+      b.disabled = !m.host;
+    }
+    const botsBtn = this.screen.querySelector('[data-online="bots"]');
+    botsBtn.hidden = m.mode !== '2v2';
+    botsBtn.disabled = !m.host;
+    botsBtn.classList.toggle('selected', m.bots);
+    botsBtn.textContent = m.bots ? 'Completar con bots: Sí' : 'Completar con bots: No';
+    for (const team of ['p', 'a']) {
+      const list = $(`team-${team}`);
+      list.textContent = '';
+      for (const seat of [`${team}0`, `${team}1`]) {
+        if (!(seat in m.seats)) continue;
+        const li = document.createElement('li');
+        const name = m.seats[seat];
+        li.textContent = name ? `${name}${seat === m.you ? ' (tú)' : ''}` : m.bots ? 'Bot' : 'Libre';
+        li.className = name ? (seat === m.you ? 'you' : '') : 'empty';
+        list.appendChild(li);
+      }
+    }
+    this.screen.querySelector('[data-online="switch"]').hidden = m.mode !== '2v2';
+    const start = this.screen.querySelector('[data-online="start"]');
+    start.hidden = !m.host;
+    start.disabled = !m.canStart;
+    $('room-host-wait').hidden = m.host;
+    this.#status('waiting-status', m.wait);
+    this.#step('waiting');
   }
 
   #message(title, text, canRetry, retryLabel = 'Reintentar') {
@@ -183,8 +225,9 @@ export class OnlineLobby {
   close() {
     this.net?.close();
     this.net = null;
-    this.side = null;
+    this.seat = null;
     this.code = null;
+    this.room = null;
     this.inMatch = false;
   }
 

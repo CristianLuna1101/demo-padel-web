@@ -89,11 +89,14 @@ const partnerMesh = new PlayerMesh(scene, PARTNER_COLOR, false);
 const ai2Mesh = new PlayerMesh(scene, AI2_COLOR, false);
 partnerMesh.root.visible = false;
 ai2Mesh.root.visible = false;
-// Online, el invitado es el Azul: se ve a sí mismo en azul (cerca) y al anfitrión en rojo (lejos).
-const guestMeMesh = new PlayerMesh(scene, 0x2563eb);
-const guestRivalMesh = new PlayerMesh(scene, COLORS.PLAYER, false);
-guestMeMesh.root.visible = false;
-guestRivalMesh.root.visible = false;
+// Online: una malla por puesto con el color de su equipo (Rojo p0/p1, Azul a0/a1). Solo la tuya lleva retícula.
+const SEAT_COLORS = { p0: COLORS.PLAYER, p1: PARTNER_COLOR, a0: 0x2563eb, a1: AI2_COLOR };
+const seatMeshes = Object.fromEntries(Object.entries(SEAT_COLORS).map(([seat, color]) => [seat, new PlayerMesh(scene, color)]));
+function showMesh(mesh, on, marker = false) {
+  mesh.root.visible = on;
+  mesh.aimMarker.visible = on && marker;
+}
+for (const m of Object.values(seatMeshes)) showMesh(m, false);
 let teams = { player: [player], ai: [ai] };
 let coordinators = [];
 let match = new MatchManager();
@@ -431,40 +434,48 @@ setGoldenPoint(options.goldenPoint);
 setMode(options.doubles);
 setAppState('menu');
 
-// ---------- Modo online (1 contra 1) ----------
+// ---------- Modo online (1 contra 1 o 2 contra 2) ----------
 let online = null;
 const lobby = new OnlineLobby({
   onShow: () => setAppState('online'),
-  onStart: (side, net) => beginOnlineMatch(side, net),
+  onStart: (seat, net, msg) => beginOnlineMatch(seat, net, msg),
   onExit: () => {
     online = null;
     setOnlineLook(null);
     setAppState('menu');
   },
   getGolden: () => options.goldenPoint,
+  getLevel: () => options.level,
 });
 
-// Colores, nombres del marcador y mallas según quién eres (null = partido contra la IA).
-function setOnlineLook(side) {
-  const guest = side === 'ai';
-  playerMesh.root.visible = !guest;
-  aiMesh.root.visible = !guest;
-  guestMeMesh.root.visible = guest;
-  guestRivalMesh.root.visible = guest;
-  document.getElementById('score').classList.toggle('guest', guest);
-  document.getElementById('name-player').textContent = side ? 'Tú' : 'Jugador';
-  document.getElementById('name-ai').textContent = side ? 'Rival' : 'IA';
+// Colores, nombres del marcador y mallas según tu puesto (null = partido contra la IA).
+function setOnlineLook(seat, seats = {}) {
+  showMesh(playerMesh, !seat, true);
+  showMesh(aiMesh, !seat);
+  if (seat) {
+    showMesh(partnerMesh, false);
+    showMesh(ai2Mesh, false);
+  }
+  for (const [k, m] of Object.entries(seatMeshes)) showMesh(m, !!seat && k in seats, k === seat);
+  const doubles = Object.keys(seats).length === 4;
+  document.getElementById('score').classList.toggle('guest', !!seat && seat[0] === 'a');
+  document.getElementById('name-player').textContent = seat ? (doubles ? 'Tu equipo' : 'Tú') : 'Jugador';
+  document.getElementById('name-ai').textContent = seat ? (doubles ? 'Rivales' : 'Rival') : 'IA';
   for (const k of Object.keys(hudCache)) delete hudCache[k];
 }
 
-function beginOnlineMatch(side, net) {
-  partnerMesh.root.visible = false;
-  ai2Mesh.root.visible = false;
+function beginOnlineMatch(seat, net, msg) {
   player = new Player();
-  online = { side, net, view: new OnlineView(side), seq: 0, rematchSent: false };
+  online = { seat, net, view: new OnlineView(seat, msg.seats), seq: 0, rematchSent: false, doubles: msg.mode === '2v2' };
   net.on('s', (snap) => online?.net === net && online.view.onSnapshot(snap, performance.now(), net.rtt, player));
-  net.on('rematch', () => setStatus('over-status', 'Tu rival quiere la revancha'));
-  setOnlineLook(side);
+  net.on('rematch', (m) => setStatus('over-status', m.total > 2 ? `Revancha: ${m.ready} de ${m.total} listos` : 'Tu rival quiere la revancha'));
+  net.on('notice', (m) => {
+    if (online?.view.info[m.seat]) online.view.info[m.seat].bot = true;
+    shotLabel = m.msg;
+    shotLabelTimer = NOTICE_TIME;
+    setStatus('over-status', m.msg);
+  });
+  setOnlineLook(seat, msg.seats);
   prediction = NO_PREDICTION;
   shotLabelTimer = 0;
   helpTimer = HELP_TIME;
@@ -472,6 +483,8 @@ function beginOnlineMatch(side, net) {
   setStatus('over-status', '');
   setAppState('playing');
 }
+
+const NOTICE_TIME = 3.5;
 
 function setStatus(id, text) {
   document.getElementById(id).textContent = text;
@@ -487,20 +500,21 @@ function requestRematch() {
   if (online.rematchSent) return;
   online.rematchSent = true;
   online.net.send({ t: 'rematch' });
-  document.getElementById('rematch').textContent = 'Esperando a tu rival…';
+  document.getElementById('rematch').textContent = online.doubles ? 'Esperando a los demás…' : 'Esperando a tu rival…';
 }
 
 function tryOnlineServe() {
   const m = online.view.match;
-  if (appState !== 'playing' || !m || !online.view.serving || m.srv !== 'player') return false;
+  if (appState !== 'playing' || !m || !online.view.serving || m.srvRel !== 'me') return false;
   online.net.send({ t: 'serve', aim: { x: aim.x, z: aim.z } });
   return true;
 }
 
+const SERVE_BY = { me: 'Tu saque (Clic o Espacio)', mate: 'Saca tu compañero', rival: 'Saca el rival' };
+
 function onlineBanner(m) {
-  const mine = m.srv === 'player';
-  if (m.st === 'SERVE_WAIT') return m.tag + (mine ? 'Tu saque (Clic o Espacio)' : 'Saca tu rival');
-  if (m.st === 'SERVE_BOUNCE') return mine && m.rdy ? '¡Golpea! (Clic o Espacio)' : '';
+  if (m.st === 'SERVE_WAIT') return m.tag + (SERVE_BY[m.srvRel] ?? '');
+  if (m.st === 'SERVE_BOUNCE') return m.srvRel === 'me' && m.rdy ? '¡Golpea! (Clic o Espacio)' : '';
   return m.ban;
 }
 
@@ -521,11 +535,15 @@ function updateOnlineHud(m) {
 
 function showOnlineOver(m) {
   const won = m.win === 'player';
-  document.getElementById('over-title').textContent = won ? '¡Has ganado!' : 'Gana tu rival';
+  const d = online.doubles;
+  document.getElementById('over-title').textContent = won ? (d ? '¡Habéis ganado!' : '¡Has ganado!') : d ? 'Ganan los rivales' : 'Gana tu rival';
   document.getElementById('over-sets').textContent = m.setsText;
-  document.getElementById('over-detail').textContent = `Online · Sets ${m.won.player}-${m.won.ai} · ` + (m.golden ? 'Punto de oro' : 'Ventaja');
+  document.getElementById('over-detail').textContent =
+    `Online · ${d ? '2 contra 2' : '1 contra 1'} · Sets ${m.won.player}-${m.won.ai} · ` + (m.golden ? 'Punto de oro' : 'Ventaja');
   setAppState('over');
 }
+
+const SHOT_WHO = { me: 'Tú', mate: 'Compañero', rival: 'Rival' };
 
 function onlineFrame(dt, now) {
   const v = online.view;
@@ -555,8 +573,8 @@ function onlineFrame(dt, now) {
   v.update(dt, now, player);
 
   for (const e of v.takeEvents()) {
-    if (e.side === 'player') announceShot('Tú', e.shot, e.miss);
-    else announceShot('Rival', e.shot);
+    const who = SHOT_WHO[e.rel] + (e.bot && e.rel !== 'me' ? ' (bot)' : '');
+    announceShot(who, e.shot, e.rel === 'me' ? e.miss : null);
   }
   shotLabelTimer = Math.max(0, shotLabelTimer - dt);
   if (helpTimer > 0 && (helpTimer -= dt) <= 0) updateHelp();
@@ -585,12 +603,9 @@ function onlineFrame(dt, now) {
   }
   shotMarker.update(prediction);
 
-  const meMesh = online.side === 'ai' ? guestMeMesh : playerMesh;
-  const rivalMesh = online.side === 'ai' ? guestRivalMesh : aiMesh;
   const swingProgress = player.swingTimer > 0 ? 1 - player.swingTimer / SWING_TIME : 0;
-  meMesh.update(v.meDisplay, aim, swingProgress, player.charge, player.shotSide, player.shotType);
-  const r = v.rival;
-  rivalMesh.update(r.pos, r.aim, r.swing > 0 ? 1 - r.swing / SWING_TIME : 0, r.charge, r.side, r.type);
+  seatMeshes[online.seat].update(v.meDisplay, aim, swingProgress, player.charge, player.shotSide, player.shotType);
+  for (const r of v.others) seatMeshes[r.seat].update(r.pos, r.aim, r.swing > 0 ? 1 - r.swing / SWING_TIME : 0, r.charge, r.side, r.type);
 
   if (orbitMode) controls.update(dt);
   else updateGameCamera(dt);
