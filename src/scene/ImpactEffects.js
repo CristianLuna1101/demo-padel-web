@@ -51,8 +51,9 @@ export class ImpactEffects {
     return this.loading;
   }
 
-  // opts: scale, color [r, g, b, a] (0-255), rot [x, y, z] en radianes, speed, life (segundos hasta cortarlo).
-  play(name, pos, { scale = 1, color = null, rot = null, speed = 1, life = 0 } = {}) {
+  // opts: scale, color [r, g, b, a] (0-255), rot [x, y, z] en radianes, speed, life (segundos hasta quitarlo).
+  // Algunos efectos de ejemplo se repiten sin fin: siempre se cortan al acabar su vida.
+  play(name, pos, { scale = 1, color = null, rot = null, speed = 1, life = 0.4 } = {}) {
     const effect = this.ctx && this.effects[name];
     if (!effect) return;
     const h = this.ctx.play(effect, pos.x, pos.y, pos.z);
@@ -61,7 +62,7 @@ export class ImpactEffects {
     if (rot) h.setRotation(rot[0], rot[1], rot[2]);
     if (color) h.setAllColor(color[0], color[1], color[2], color[3] ?? 255);
     if (speed !== 1) h.setSpeed(speed);
-    this.handles.push({ h, left: life || Infinity });
+    this.handles.push({ h, left: life });
   }
 
   update(dt) {

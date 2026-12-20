@@ -10,8 +10,8 @@ const STRONG = new Set(['remate', 'kill']);
 const FX = {
   golpe: { scale: 0.045, color: [255, 246, 214, 255], speed: 2.2, life: 0.16 },
   fuerte: { scale: 0.09, color: [255, 222, 150, 255], speed: 2, life: 0.28 },
-  bote: { scale: 0.08, color: [235, 245, 255, 200], speed: 1.5 },
-  cristal: { scale: 0.26, color: [200, 235, 255, 230], speed: 1.3 },
+  bote: { scale: 0.08, color: [235, 245, 255, 200], speed: 1.5, life: 0.35 },
+  cristal: { scale: 0.2, color: [200, 235, 255, 230], speed: 1.6, life: 0.4 },
   reja: { scale: 0.035, color: [190, 200, 210, 220], speed: 2.4, life: 0.15 },
 };
 
@@ -40,7 +40,7 @@ export class Impacts {
   #fx(name, pos, opts) {
     const cam = this.camera.position;
     const dist = Math.hypot(pos.x - cam.x, pos.y - cam.y, pos.z - cam.z);
-    this.effects.play(name, pos, { ...opts, scale: opts.scale * Math.min(2, Math.max(1, dist / 11)) });
+    this.effects.play(name, pos, { ...opts, scale: opts.scale * Math.min(1.4, Math.max(1, dist / 14)) });
   }
 
   #sound(kind, pos, power) {
