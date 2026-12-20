@@ -1,0 +1,11 @@
+# Servidor del modo online en Render (plan gratis). Se crea con New > Blueprint eligiendo este repositorio.
+services:
+  - type: web
+    name: demo-padel-online
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeploy: true

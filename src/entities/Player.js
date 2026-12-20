@@ -65,15 +65,20 @@ export class Player {
     return h <= REACH.H && ball.pos.y >= REACH.Y_MIN && ball.pos.y <= REACH.Y_MAX;
   }
 
-  update(dt, input, ball) {
+  // Solo el desplazamiento: es determinista, así que el online lo repite igual en el navegador y en el servidor.
+  move(dt, input) {
     const len = Math.hypot(input.moveX, input.moveZ);
-    if (len > 0) {
-      const slow = input.isCharging ? CHARGE_MOVE_SLOW : 1;
-      const s = (PLAYER.SPEED * slow * dt) / Math.max(1, len);
-      doorMagnet(this.pos, input.moveX, 1, dt);
-      const next = { x: this.pos.x + input.moveX * s, z: this.pos.z + input.moveZ * s };
-      Object.assign(this.pos, constrainMove(this.pos, next, 1, Z_RANGE, true));
-    }
+    if (len === 0) return;
+    const slow = input.isCharging ? CHARGE_MOVE_SLOW : 1;
+    const s = (PLAYER.SPEED * slow * dt) / Math.max(1, len);
+    doorMagnet(this.pos, input.moveX, 1, dt);
+    const next = { x: this.pos.x + input.moveX * s, z: this.pos.z + input.moveZ * s };
+    Object.assign(this.pos, constrainMove(this.pos, next, 1, Z_RANGE, true));
+  }
+
+  // input.externalMove: el movimiento ya se aplicó aparte con move() (online).
+  update(dt, input, ball) {
+    if (!input.externalMove) this.move(dt, input);
 
     this.swingTimer = Math.max(0, this.swingTimer - dt);
     if (ball.active && this.swingTimer <= 0) {

@@ -3,10 +3,10 @@ import { resetContacts } from '../physics/PhysicsEngine.js';
 
 // Compañero IA del jugador en dobles. Reutiliza AIController (pensado para jugar en Z < 0)
 // viendo la pista girada 180°: x → -x, z → -z, y los equipos intercambiados.
-const TEAM_VIEW = { player: 'ai', ai: 'player' };
+export const TEAM_VIEW = { player: 'ai', ai: 'player' };
 
 // Vector en coordenadas del mundo que lee y escribe el vector interno girado.
-function mirroredVector(inner) {
+export function mirroredVector(inner) {
   const v = {};
   for (const [k, sign] of [['x', -1], ['y', 1], ['z', -1]]) {
     Object.defineProperty(v, k, { enumerable: true, get: () => sign * inner[k], set: (val) => (inner[k] = sign * val) });
@@ -14,7 +14,7 @@ function mirroredVector(inner) {
   return v;
 }
 
-const flip = (v) => ({ x: -v.x, y: v.y, z: -v.z });
+export const flip = (v) => ({ x: -v.x, y: v.y, z: -v.z });
 
 export class MirroredAI {
   constructor(level) {

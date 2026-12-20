@@ -23,6 +23,8 @@ const POINT_OVER_TIME = 1.5;
 const CHANGE_ENDS_TIME = 1.5;
 const NET_CLEARANCE = 0.95 + PHYSICS.BALL_RADIUS;
 const NAMES = { player: 'Jugador', ai: 'IA' };
+// Online los dos equipos son personas: se nombran por el color de su camiseta.
+const ONLINE_NAMES = { player: 'Rojo', ai: 'Azul' };
 
 const rand = (min, max) => min + Math.random() * (max - min);
 const rival = (who) => (who === 'player' ? 'ai' : 'player');
@@ -43,8 +45,11 @@ function launchVelocity(from, target, t) {
 
 export class MatchManager {
   // teams en cada llamada: { player: [jugador, compañero?], ai: [rival, rival?] }. El jugador es teams.player[0].
-  constructor({ goldenPoint = true } = {}) {
+  constructor({ goldenPoint = true, online = false } = {}) {
     this.score = new MatchScore({ goldenPoint });
+    this.online = online;
+    this.names = online ? ONLINE_NAMES : NAMES;
+    this.serveTag = '';
     // Rotación del saque en dobles: cada vez que a un equipo le vuelve a tocar sacar, saca el otro miembro.
     this.serverIndex = { player: 0, ai: 0 };
     this.servedBefore = { player: false, ai: false };
@@ -96,7 +101,7 @@ export class MatchManager {
     if (sc.tiebreak) return sc.points.player + sc.points.ai === 0 ? 'Tie-break · ' : '';
     if (sc.isGoldenPoint) return 'Punto de oro · ';
     if (sc.isDeuce) return 'Iguales · ';
-    if (sc.advantage) return `Ventaja ${NAMES[sc.advantage]} · `;
+    if (sc.advantage) return `Ventaja ${this.names[sc.advantage]} · `;
     return '';
   }
 
@@ -123,7 +128,7 @@ export class MatchManager {
     const server = this.serverOf(teams);
     const sx = this.#serverX(this.server);
     const s = fieldSign(this.server);
-    this.humanServes = server === teams.player[0];
+    this.humanServes = server === teams.player[0] || !!server.human;
 
     server.pos.x = sx;
     server.pos.z = s * SERVE_Z;
@@ -149,8 +154,11 @@ export class MatchManager {
     this.hitReady = false;
     this.serveInPlay = false;
     this.endsSwapped = this.score.endsSwapped;
-    const who = this.humanServes ? 'Tu saque (Clic o Espacio)' : this.server === 'player' ? 'Saca tu compañero' : 'Saca la IA';
-    this.bannerText = this.#serveTag() + who;
+    this.serveTag = this.#serveTag();
+    const who = this.online
+      ? `Saca ${this.names[this.server]}`
+      : this.humanServes ? 'Tu saque (Clic o Espacio)' : this.server === 'player' ? 'Saca tu compañero' : 'Saca la IA';
+    this.bannerText = this.serveTag + who;
     this.onNewPoint?.();
   }
 
@@ -279,7 +287,7 @@ export class MatchManager {
       if (ball.bounces >= 2) return this.#endPoint(hitter, 'Doble bote');
     }
     if (physEvents.includes('exit')) {
-      this.bannerText = other === 'player' ? '¡Sale de la pista! Sal por la puerta a por ella' : '¡Sale de la pista!';
+      this.bannerText = other === 'player' && !this.online ? '¡Sale de la pista! Sal por la puerta a por ella' : '¡Sale de la pista!';
     }
     if (!ball.active) {
       if (ball.bounces === 0) return this.#endPoint(other, 'Bola fuera');
@@ -291,10 +299,10 @@ export class MatchManager {
   #endPoint(winner, reason) {
     const res = this.score.pointWon(winner);
     const labels = {
-      point: `Punto ${NAMES[winner]}`,
-      game: `Juego ${NAMES[winner]}`,
-      set: `Set ${NAMES[winner]}`,
-      match: winner === 'player' ? '¡Partido para ti!' : 'Partido para la IA',
+      point: `Punto ${this.names[winner]}`,
+      game: `Juego ${this.names[winner]}`,
+      set: `Set ${this.names[winner]}`,
+      match: this.online ? `Partido para ${this.names[winner]}` : winner === 'player' ? '¡Partido para ti!' : 'Partido para la IA',
     };
     let text = `${reason} · ${labels[res.type]}`;
     if (res.golden) text += ' (punto de oro)';

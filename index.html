@@ -50,6 +50,35 @@
     #charge.active { opacity: 1; }
     #charge-fill { width: 0; height: 100%; background: linear-gradient(90deg, #ffd166, #ff6b75); border-radius: 4px; }
     #charge .tick { position: absolute; top: -3px; width: 2px; height: 14px; background: #fff; opacity: 0.8; }
+    #score.guest tr.player .name { color: #6ea0ff; }
+    #score.guest tr.ai .name { color: #ff6b75; }
+    .panel button.online { margin-top: 10px; padding: 9px 26px; font-weight: 700; background: #2563eb; border-color: #6ea0ff; }
+    .online-panel { width: 380px; }
+    .online-panel section[hidden] { display: none; }
+    .online-panel input { font: inherit; font-size: 22px; width: 5ch; padding: 6px 10px; text-align: center; letter-spacing: 0.2em; text-transform: uppercase; color: #fff; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 8px; }
+    .panel .status { min-height: 1.3em; color: #ffd166; }
+    .online-panel .back { margin-top: 18px; }
+    .room-code { margin: 10px 0 14px; font-size: 54px; font-weight: 800; letter-spacing: 0.18em; color: #ffd166; font-variant-numeric: tabular-nums; }
+    .loader { display: flex; justify-content: center; margin: 14px 0 10px; }
+    .loader-court { position: relative; width: 220px; height: 86px; border-bottom: 3px solid #1f5fa8; overflow: hidden; }
+    .loader-net { position: absolute; left: 50%; bottom: 0; width: 3px; height: 22px; margin-left: -1px; background: #ddd; }
+    .loader-ball { position: absolute; left: 0; bottom: 0; width: 14px; height: 14px; border-radius: 50%; background: #d8f53a; box-shadow: 0 0 10px rgba(216, 245, 58, 0.6); animation: rally-x 1.8s ease-in-out infinite alternate, rally-y 0.45s cubic-bezier(0.3, 0, 0.7, 1) infinite alternate; }
+    .loader-shadow { position: absolute; left: 0; bottom: -2px; width: 14px; height: 4px; border-radius: 50%; background: rgba(0, 0, 0, 0.5); animation: rally-x 1.8s ease-in-out infinite alternate; }
+    @keyframes rally-x { from { transform: translateX(6px); } to { transform: translateX(200px); } }
+    @keyframes rally-y { from { bottom: 0; } to { bottom: 64px; } }
+    .wake-bar { height: 8px; margin: 10px 0 6px; background: rgba(255, 255, 255, 0.1); border-radius: 4px; overflow: hidden; }
+    #wake-fill { width: 0; height: 100%; background: linear-gradient(90deg, #2563eb, #6ea0ff); border-radius: 4px; transition: width 0.25s linear; }
+    #wake-title { min-height: 2.6em; }
+    .wake-meta { font-size: 13px; font-variant-numeric: tabular-nums; }
+    .wake-steps { list-style: none; padding: 0; margin: 10px auto; width: fit-content; text-align: left; font-size: 14px; }
+    .wake-steps li { opacity: 0.4; padding: 2px 0; }
+    .wake-steps li::before { content: '○'; display: inline-block; width: 1.5em; }
+    .wake-steps li.active { opacity: 1; }
+    .wake-steps li.active::before { content: '◌'; color: #6ea0ff; animation: spin 1s linear infinite; }
+    .wake-steps li.done { opacity: 0.85; }
+    .wake-steps li.done::before { content: '✓'; color: #4ade80; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    #wake-tip { min-height: 2.6em; }
   </style>
   <script type="importmap">
     {
@@ -64,8 +93,8 @@
   <div id="hud">
     <div id="score">
       <table>
-        <tr class="player"><td class="serve" id="serve-player"></td><td class="name">Jugador</td><td class="sets" id="sets-player"></td><td class="games" id="games-player">0</td><td class="points" id="points-player">0</td></tr>
-        <tr class="ai"><td class="serve" id="serve-ai"></td><td class="name">IA</td><td class="sets" id="sets-ai"></td><td class="games" id="games-ai">0</td><td class="points" id="points-ai">0</td></tr>
+        <tr class="player"><td class="serve" id="serve-player"></td><td class="name" id="name-player">Jugador</td><td class="sets" id="sets-player"></td><td class="games" id="games-player">0</td><td class="points" id="points-player">0</td></tr>
+        <tr class="ai"><td class="serve" id="serve-ai"></td><td class="name" id="name-ai">IA</td><td class="sets" id="sets-ai"></td><td class="games" id="games-ai">0</td><td class="points" id="points-ai">0</td></tr>
       </table>
       <div id="score-tag"></div>
     </div>
@@ -97,15 +126,56 @@
           <button data-golden="on">Sí</button><button data-golden="off">No (ventaja)</button>
         </div>
         <button class="primary" data-action="start">Empezar</button>
+        <div><button class="online" data-action="online">Jugar online (1 contra 1)</button></div>
         <div class="hint">Enter: empezar · 1/2/3: dificultad</div>
+      </div>
+    </div>
+    <div class="screen" id="online" hidden>
+      <div class="panel online-panel">
+        <section data-step="connecting">
+          <h1>Jugar online</h1>
+          <div class="loader"><div class="loader-court"><div class="loader-net"></div><div class="loader-shadow"></div><div class="loader-ball"></div></div></div>
+          <p id="wake-title"></p>
+          <div class="wake-bar"><div id="wake-fill"></div></div>
+          <p class="wake-meta" id="wake-time">0 s</p>
+          <ul class="wake-steps"><li id="wake-step-1">Despertando el servidor</li><li id="wake-step-2">Abriendo la conexión</li></ul>
+          <p class="hint" id="wake-tip"></p>
+          <button class="back" data-online="cancel">Cancelar</button>
+        </section>
+        <section data-step="lobby" hidden>
+          <h1>Jugar online</h1>
+          <p>1 contra 1 contra un amigo</p>
+          <button class="primary" data-online="create">Crear sala</button>
+          <h2>O únete con su código</h2>
+          <div class="row"><input id="join-code" maxlength="4" placeholder="ABCD" autocomplete="off" spellcheck="false"><button data-online="join">Unirse</button></div>
+          <p class="status" id="lobby-status"></p>
+          <button class="back" data-online="cancel">Volver al menú</button>
+        </section>
+        <section data-step="waiting" hidden>
+          <h1>Sala creada</h1>
+          <p>Pásale este código a tu rival</p>
+          <div class="room-code" id="room-code"></div>
+          <button data-online="copy">Copiar enlace de la sala</button>
+          <p class="status" id="waiting-status"></p>
+          <button class="back" data-online="cancel">Cancelar</button>
+        </section>
+        <section data-step="message" hidden>
+          <h1 id="online-msg-title"></h1>
+          <p id="online-msg-text"></p>
+          <div class="stack">
+            <button class="selected" data-online="retry" id="online-retry">Reintentar</button>
+            <button data-online="cancel">Volver al menú</button>
+          </div>
+        </section>
       </div>
     </div>
     <div class="screen" id="pause" hidden>
       <div class="panel">
         <h1>Pausa</h1>
+        <p id="pause-online" hidden>La partida online sigue en marcha</p>
         <div class="stack">
           <button class="selected" data-action="resume">Reanudar</button>
-          <button data-action="restart">Reiniciar partido</button>
+          <button data-action="restart" id="pause-restart">Reiniciar partido</button>
           <button data-action="menu">Salir al menú</button>
         </div>
         <div class="hint">Esc / P: reanudar</div>
@@ -116,8 +186,9 @@
         <h1 id="over-title"></h1>
         <div id="over-sets"></div>
         <p id="over-detail"></p>
+        <p class="status" id="over-status"></p>
         <div class="stack">
-          <button class="selected" data-action="rematch">Revancha</button>
+          <button class="selected" data-action="rematch" id="rematch">Revancha</button>
           <button data-action="menu">Menú principal</button>
         </div>
       </div>

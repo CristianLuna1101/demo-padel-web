@@ -13,6 +13,8 @@ import { MatchManager } from './game/MatchManager.js';
 import { predictPlayerHit } from './game/ShotAssist.js';
 import { ShotMarker } from './scene/ShotMarker.js';
 import { SHOT, REMATE_CHARGE, KILL } from './game/ShotPlanner.js';
+import { OnlineLobby } from './net/OnlineLobby.js';
+import { OnlineView } from './net/OnlineView.js';
 
 // Encuadre: el fondo propio (jugador y bola junto al cristal) tiene que verse entero.
 const CAMERA_POS = { x: 0, y: 7.5, z: 17 };
@@ -87,6 +89,11 @@ const partnerMesh = new PlayerMesh(scene, PARTNER_COLOR, false);
 const ai2Mesh = new PlayerMesh(scene, AI2_COLOR, false);
 partnerMesh.root.visible = false;
 ai2Mesh.root.visible = false;
+// Online, el invitado es el Azul: se ve a sí mismo en azul (cerca) y al anfitrión en rojo (lejos).
+const guestMeMesh = new PlayerMesh(scene, 0x2563eb);
+const guestRivalMesh = new PlayerMesh(scene, COLORS.PLAYER, false);
+guestMeMesh.root.visible = false;
+guestRivalMesh.root.visible = false;
 let teams = { player: [player], ai: [ai] };
 let coordinators = [];
 let match = new MatchManager();
@@ -162,6 +169,7 @@ function announceShot(who, type, miss = null) {
 }
 
 function tryPlayerServe() {
+  if (online) return tryOnlineServe();
   if (appState !== 'playing' || !match.isServing || !match.humanServes) return false;
   if (match.state === 'SERVE_WAIT') match.startServe(ball);
   else if (match.serveReady) match.serveHit(ball, teams, aim);
@@ -208,6 +216,7 @@ function readMovement() {
 }
 
 window.addEventListener('keydown', (e) => {
+  if (e.target instanceof HTMLInputElement) return;
   if (MOVE_KEYS[e.code] || e.code === 'Space' || e.code === 'F1') e.preventDefault();
   keys.add(e.code);
   if (e.repeat) return;
@@ -217,7 +226,7 @@ window.addEventListener('keydown', (e) => {
   const level = DIFFICULTY_KEYS[DIGIT_KEYS.indexOf(e.code) % 3];
   if (level) setDifficulty(level);
   if (appState !== 'playing') return;
-  if (e.code === 'KeyR' && DEBUG && !match.isServing) launchTestBall();
+  if (e.code === 'KeyR' && DEBUG && !online && !match.isServing) launchTestBall();
   if (e.code === 'Space') tryPlayerServe();
   if (e.code === 'KeyC') toggleOrbit();
   if (e.code === 'KeyH') shotMarker.enabled = !shotMarker.enabled;
@@ -308,6 +317,7 @@ function updateGameCamera(dt) {
 
 const screens = {
   menu: document.getElementById('menu'),
+  online: document.getElementById('online'),
   paused: document.getElementById('pause'),
   over: document.getElementById('over'),
 };
@@ -321,7 +331,7 @@ function setAppState(next) {
   appState = next;
   document.activeElement?.blur();
   for (const [name, el] of Object.entries(screens)) el.hidden = name !== next;
-  document.getElementById('hud').classList.toggle('in-menu', next === 'menu');
+  document.getElementById('hud').classList.toggle('in-menu', next === 'menu' || next === 'online');
   document.getElementById('hud').classList.toggle('in-over', next === 'over');
   updateHelp();
   keys.clear();
@@ -349,6 +359,8 @@ function setGoldenPoint(on) {
 }
 
 function startMatch() {
+  if (online) leaveOnline();
+  setOnlineLook(null);
   player = new Player();
   ai = new AIController(options.level, { doubles: options.doubles });
   partner = options.doubles ? new MirroredAI(PARTNER_LEVEL) : null;
@@ -383,6 +395,8 @@ function updateHelp() {
 }
 
 function togglePause() {
+  document.getElementById('pause-online').hidden = !online;
+  document.getElementById('pause-restart').hidden = !!online;
   if (appState === 'playing') setAppState('paused');
   else if (appState === 'paused') setAppState('playing');
 }
@@ -404,14 +418,187 @@ const ACTIONS = {
   start: startMatch,
   resume: togglePause,
   restart: startMatch,
-  rematch: startMatch,
-  menu: () => setAppState('menu'),
+  rematch: () => (online ? requestRematch() : startMatch()),
+  menu: () => {
+    if (online) leaveOnline();
+    setAppState('menu');
+  },
+  online: () => lobby.open(),
 };
 for (const b of document.querySelectorAll('[data-action]')) b.addEventListener('click', () => ACTIONS[b.dataset.action]());
 setDifficulty(options.level);
 setGoldenPoint(options.goldenPoint);
 setMode(options.doubles);
 setAppState('menu');
+
+// ---------- Modo online (1 contra 1) ----------
+let online = null;
+const lobby = new OnlineLobby({
+  onShow: () => setAppState('online'),
+  onStart: (side, net) => beginOnlineMatch(side, net),
+  onExit: () => {
+    online = null;
+    setOnlineLook(null);
+    setAppState('menu');
+  },
+  getGolden: () => options.goldenPoint,
+});
+
+// Colores, nombres del marcador y mallas según quién eres (null = partido contra la IA).
+function setOnlineLook(side) {
+  const guest = side === 'ai';
+  playerMesh.root.visible = !guest;
+  aiMesh.root.visible = !guest;
+  guestMeMesh.root.visible = guest;
+  guestRivalMesh.root.visible = guest;
+  document.getElementById('score').classList.toggle('guest', guest);
+  document.getElementById('name-player').textContent = side ? 'Tú' : 'Jugador';
+  document.getElementById('name-ai').textContent = side ? 'Rival' : 'IA';
+  for (const k of Object.keys(hudCache)) delete hudCache[k];
+}
+
+function beginOnlineMatch(side, net) {
+  partnerMesh.root.visible = false;
+  ai2Mesh.root.visible = false;
+  player = new Player();
+  online = { side, net, view: new OnlineView(side), seq: 0, rematchSent: false };
+  net.on('s', (snap) => online?.net === net && online.view.onSnapshot(snap, performance.now(), net.rtt, player));
+  net.on('rematch', () => setStatus('over-status', 'Tu rival quiere la revancha'));
+  setOnlineLook(side);
+  prediction = NO_PREDICTION;
+  shotLabelTimer = 0;
+  helpTimer = HELP_TIME;
+  document.getElementById('rematch').textContent = 'Revancha';
+  setStatus('over-status', '');
+  setAppState('playing');
+}
+
+function setStatus(id, text) {
+  document.getElementById(id).textContent = text;
+}
+
+function leaveOnline() {
+  online = null;
+  lobby.close();
+  setOnlineLook(null);
+}
+
+function requestRematch() {
+  if (online.rematchSent) return;
+  online.rematchSent = true;
+  online.net.send({ t: 'rematch' });
+  document.getElementById('rematch').textContent = 'Esperando a tu rival…';
+}
+
+function tryOnlineServe() {
+  const m = online.view.match;
+  if (appState !== 'playing' || !m || !online.view.serving || m.srv !== 'player') return false;
+  online.net.send({ t: 'serve', aim: { x: aim.x, z: aim.z } });
+  return true;
+}
+
+function onlineBanner(m) {
+  const mine = m.srv === 'player';
+  if (m.st === 'SERVE_WAIT') return m.tag + (mine ? 'Tu saque (Clic o Espacio)' : 'Saca tu rival');
+  if (m.st === 'SERVE_BOUNCE') return mine && m.rdy ? '¡Golpea! (Clic o Espacio)' : '';
+  return m.ban;
+}
+
+function updateOnlineHud(m) {
+  const live = m.st !== 'MATCH_OVER';
+  setHud('setsPlayer', m.sets.map((s) => s.player).join(' '));
+  setHud('setsAi', m.sets.map((s) => s.ai).join(' '));
+  setHud('servePlayer', live && m.srv === 'player' ? '●' : '');
+  setHud('serveAi', live && m.srv === 'ai' ? '●' : '');
+  setHud('scoreTag', m.stag);
+  setHud('gamesPlayer', live ? String(m.games.player) : '');
+  setHud('gamesAi', live ? String(m.games.ai) : '');
+  setHud('pointsPlayer', live ? m.pts.player : '');
+  setHud('pointsAi', live ? m.pts.ai : '');
+  setHud('banner', onlineBanner(m));
+  setHud('difficulty', `Online · Sala ${lobby.code ?? ''} · ${Math.round(online.net.rtt * 1000)} ms`);
+}
+
+function showOnlineOver(m) {
+  const won = m.win === 'player';
+  document.getElementById('over-title').textContent = won ? '¡Has ganado!' : 'Gana tu rival';
+  document.getElementById('over-sets').textContent = m.setsText;
+  document.getElementById('over-detail').textContent = `Online · Sets ${m.won.player}-${m.won.ai} · ` + (m.golden ? 'Punto de oro' : 'Ventaja');
+  setAppState('over');
+}
+
+function onlineFrame(dt, now) {
+  const v = online.view;
+  const active = appState === 'playing';
+  if (active) readMovement();
+  else input.moveX = input.moveZ = 0;
+  input.aimX = aim.x;
+  input.aimZ = aim.z;
+  const serving = v.serving || !v.hasSnapshot;
+  const release = input.releaseHit && !serving;
+  const releaseCharge = player.charge;
+  if (!serving) player.move(dt, input);
+  const seq = ++online.seq;
+  online.net.send({
+    t: 'in', s: seq, d: dt, mx: input.moveX, mz: input.moveZ, ch: input.isCharging && !serving,
+    rel: release, cv: releaseCharge, ht: input.hitType, ax: aim.x, az: aim.z,
+  });
+  v.recordMove(seq, dt, input, !serving);
+  // En local solo se anima (carga, swing, lado del golpe): quien decide si hay golpe es el servidor.
+  if (serving) {
+    player.charge = 0;
+    input.isCharging = false;
+  } else {
+    player.update(dt, { ...input, releaseHit: release, externalMove: true }, { ...v.ball, lastHitBy: 'player' });
+  }
+  input.releaseHit = false;
+  v.update(dt, now, player);
+
+  for (const e of v.takeEvents()) {
+    if (e.side === 'player') announceShot('Tú', e.shot, e.miss);
+    else announceShot('Rival', e.shot);
+  }
+  shotLabelTimer = Math.max(0, shotLabelTimer - dt);
+  if (helpTimer > 0 && (helpTimer -= dt) <= 0) updateHelp();
+  setHud('shot', shotLabelTimer > 0 ? shotLabel : '');
+  const pct = `${Math.round(player.charge * 100)}%`;
+  if (hudCache.chargePct !== pct) {
+    hudCache.chargePct = pct;
+    hud.chargeFill.style.width = pct;
+    hud.charge.classList.toggle('active', player.charge > 0);
+  }
+
+  const m = v.match;
+  if (m) {
+    updateOnlineHud(m);
+    const sign = m.ends ? -1 : 1;
+    sun.position.set(SUN_POS.x * sign, SUN_POS.y, SUN_POS.z * sign);
+    if (m.st === 'MATCH_OVER' && m.tm >= MATCH_OVER_DELAY && appState !== 'over') showOnlineOver(m);
+  }
+  ballMesh.update(v.ballDisplay);
+
+  assistTimer -= dt;
+  if (!m || m.st !== 'RALLY') prediction = NO_PREDICTION;
+  else if (assistTimer <= 0) {
+    prediction = predictPlayerHit(v.ball);
+    assistTimer = ASSIST_REFRESH;
+  }
+  shotMarker.update(prediction);
+
+  const meMesh = online.side === 'ai' ? guestMeMesh : playerMesh;
+  const rivalMesh = online.side === 'ai' ? guestRivalMesh : aiMesh;
+  const swingProgress = player.swingTimer > 0 ? 1 - player.swingTimer / SWING_TIME : 0;
+  meMesh.update(v.meDisplay, aim, swingProgress, player.charge, player.shotSide, player.shotType);
+  const r = v.rival;
+  rivalMesh.update(r.pos, r.aim, r.swing > 0 ? 1 - r.swing / SWING_TIME : 0, r.charge, r.side, r.type);
+
+  if (orbitMode) controls.update(dt);
+  else updateGameCamera(dt);
+  renderer.render(scene, camera);
+}
+
+const joinParam = new URLSearchParams(location.search).get('sala');
+if (joinParam) lobby.open(joinParam.toUpperCase().slice(0, 4));
 
 function applyEnds() {
   const sign = match.endsSwapped ? -1 : 1;
@@ -452,8 +639,9 @@ function loop(now) {
   const dt = Math.min((now - last) / 1000, PHYSICS.MAX_DT);
   last = now;
 
+  if (online && appState !== 'online') return onlineFrame(dt, now);
   if (appState !== 'playing') {
-    if (appState === 'menu') updateMenuCamera(dt);
+    if (appState === 'menu' || appState === 'online') updateMenuCamera(dt);
     renderer.render(scene, camera);
     return;
   }
