@@ -6,6 +6,16 @@ const HEALTH_TIMEOUT = 8000;
 const RETRY_DELAY = 1500;
 export const WAKE_LIMIT = 150;
 const PING_EVERY = 1000;
+// Un bloqueador corta las peticiones al momento (y el WebSocket tampoco abre): entonces se abre el juego
+// desde el propio servidor. Si en realidad era Render arrancando, allí también acaba cargando.
+const BLOCKED_FAST_MS = 300;
+const BLOCKED_STREAK = 2;
+
+// El juego servido por el propio servidor de Render (misma web: los bloqueadores no lo cortan).
+export function blockedFallbackUrl() {
+  if (new URLSearchParams(location.search).get('server') || location.origin === ONLINE_SERVER) return null;
+  return ONLINE_SERVER;
+}
 
 // Servidores a probar en orden. Si el juego se abre en localhost:3000 o en onrender.com puede que lo sirva
 // el propio servidor; si ahí no responde (otro servidor web en ese puerto) se usa ONLINE_SERVER.
@@ -61,6 +71,7 @@ export class NetClient {
   async wake(onProgress) {
     const start = performance.now();
     let tries = 0;
+    let blocked = 0;
     while (!this.cancelled) {
       const elapsed = (performance.now() - start) / 1000;
       if (elapsed > WAKE_LIMIT) throw new Error('timeout');
@@ -70,19 +81,26 @@ export class NetClient {
       const ctrl = new AbortController();
       const t = setTimeout(() => ctrl.abort(), HEALTH_TIMEOUT);
       try {
-        const res = await fetch(`${url}/estado`, { cache: 'no-store', signal: ctrl.signal });
+        const t0 = performance.now();
+        const res = await fetch(`${url}/estado`, { cache: 'no-store', signal: ctrl.signal }).catch((e) => {
+          if (url === ONLINE_SERVER && performance.now() - t0 < BLOCKED_FAST_MS && navigator.onLine !== false) e.fast = true;
+          throw e;
+        });
         if (res.ok && (await res.json()).ok) {
           this.baseUrl = url;
           return (performance.now() - start) / 1000;
         }
         throw new Error('estado');
-      } catch {
+      } catch (e) {
         // Servidor arrancando, sin respuesta o petición bloqueada: se prueba el WebSocket y se reintenta.
         clearTimeout(t);
+        const t1 = performance.now();
         if (!this.cancelled && (await probeSocket(url))) {
           this.baseUrl = url;
           return (performance.now() - start) / 1000;
         }
+        blocked = e.fast ? blocked + 1 : 0;
+        if (blocked >= BLOCKED_STREAK && blockedFallbackUrl()) throw new Error('blocked');
       } finally {
         clearTimeout(t);
       }

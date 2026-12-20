@@ -1,4 +1,4 @@
-import { NetClient, resolveServerUrls } from './NetClient.js';
+import { NetClient, resolveServerUrls, blockedFallbackUrl } from './NetClient.js';
 
 // Pantallas del modo online: carga del servidor, crear o unirse a una sala y avisos.
 const TIPS = [
@@ -104,6 +104,8 @@ export class OnlineLobby {
     } catch (e) {
       clearInterval(tick);
       if (this.net !== net) return;
+      // Algo del navegador (un bloqueador) corta la conexión: se abre el juego desde el propio servidor.
+      if (e.message === 'blocked') return this.#redirect(joinCode);
       return this.#message(
         'No se pudo conectar',
         'No se ha podido conectar con el servidor. Comprueba tu conexión a internet y vuelve a intentarlo.',
@@ -122,6 +124,14 @@ export class OnlineLobby {
       this.#step('lobby');
       this.#status('lobby-status', '');
     }
+  }
+
+  #redirect(joinCode) {
+    const url = new URL(blockedFallbackUrl());
+    url.searchParams.set('online', '1');
+    if (joinCode) url.searchParams.set('sala', joinCode);
+    $('wake-title').textContent = 'Abriendo el modo online…';
+    location.href = url.toString();
   }
 
   #wakeProgress(t) {

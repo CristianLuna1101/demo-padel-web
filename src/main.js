@@ -599,6 +599,7 @@ function onlineFrame(dt, now) {
 
 const joinParam = new URLSearchParams(location.search).get('sala');
 if (joinParam) lobby.open(joinParam.toUpperCase().slice(0, 4));
+else if (new URLSearchParams(location.search).has('online')) lobby.open();
 
 function applyEnds() {
   const sign = match.endsSwapped ? -1 : 1;
