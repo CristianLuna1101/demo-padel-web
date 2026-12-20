@@ -33,7 +33,11 @@ export function predictPlayerHit(ball) {
       result.bounce = { x: s.x, z: s.z };
     }
     if (s.bounces >= 1 && s.walls > ball.walls && s.wall.side > 0) wallSeen = true;
-    if (!wallSeen || s.vz >= 0 || s.y < HIT_Y.MIN || s.y > HIT_Y.MAX) continue;
+    if (!wallSeen || s.vz >= 0 || s.y < HIT_Y.MIN || s.y > HIT_Y.MAX) {
+      // Solo vale el primer tramo en que se puede golpear: si se elige entre varios, el punto salta de uno a otro.
+      if (result.wall && result.wall.type !== 'out') break;
+      continue;
+    }
     const err = Math.abs(s.y - HIT_Y.IDEAL);
     if (!result.wall || err < bestErr) {
       bestErr = err;
@@ -41,4 +45,46 @@ export function predictPlayerHit(ball) {
     }
   }
   return result;
+}
+
+const JUMP = 0.7;
+const CONFIRM = 2;
+const same = (a, b) => Math.hypot(a.x - b.x, a.z - b.z) < JUMP;
+
+// Evita que el marcador parpadee entre dos sitios: con la bola en el mismo tramo (mismo golpe, paredes
+// y botes) un cambio grande o que desaparezca solo se acepta si se repite en varias predicciones seguidas.
+export class StablePrediction {
+  constructor() {
+    this.reset();
+  }
+
+  reset() {
+    this.key = '';
+    this.current = { bounce: null, wall: null };
+    this.pending = { bounce: null, wall: null };
+  }
+
+  update(ball, raw) {
+    const key = `${ball.lastHitBy}|${ball.walls}|${ball.bounces}|${ball.active}`;
+    if (key !== this.key) {
+      this.key = key;
+      this.current = raw;
+      this.pending = { bounce: null, wall: null };
+      return raw;
+    }
+    this.current = { bounce: this.#pick('bounce', raw.bounce), wall: this.#pick('wall', raw.wall) };
+    return this.current;
+  }
+
+  #pick(part, next) {
+    const cur = this.current[part];
+    if (!cur || (next && same(cur, next) && (next.type ?? '') === (cur.type ?? ''))) {
+      this.pending[part] = null;
+      return next;
+    }
+    const p = this.pending[part];
+    const repeat = p && (next ? p.value && same(p.value, next) : !p.value);
+    this.pending[part] = { value: next, count: repeat ? p.count + 1 : 1 };
+    return this.pending[part].count >= CONFIRM ? next : cur;
+  }
 }

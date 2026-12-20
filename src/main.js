@@ -11,7 +11,7 @@ import { AIController, DIFFICULTY, DIFFICULTY_KEYS } from './entities/AIControll
 import { MirroredAI } from './entities/MirroredAI.js';
 import { TeamCoordinator } from './game/TeamCoordinator.js';
 import { MatchManager } from './game/MatchManager.js';
-import { predictPlayerHit } from './game/ShotAssist.js';
+import { predictPlayerHit, StablePrediction } from './game/ShotAssist.js';
 import { ShotMarker } from './scene/ShotMarker.js';
 import { SHOT, REMATE_CHARGE, KILL } from './game/ShotPlanner.js';
 import { OnlineLobby } from './net/OnlineLobby.js';
@@ -134,6 +134,7 @@ const shotMarker = new ShotMarker(scene);
 const NO_PREDICTION = { bounce: null, wall: null };
 let assistTimer = 0;
 let prediction = NO_PREDICTION;
+const stablePrediction = new StablePrediction();
 match.prepareServe(ball, teams);
 
 const hud = {
@@ -655,7 +656,7 @@ function onlineFrame(dt, now) {
   assistTimer -= dt;
   if (!m || m.st !== 'RALLY') prediction = NO_PREDICTION;
   else if (assistTimer <= 0) {
-    prediction = predictPlayerHit(v.ball);
+    prediction = stablePrediction.update(v.ball, predictPlayerHit(v.ball));
     assistTimer = ASSIST_REFRESH;
   }
   shotMarker.update(prediction);
@@ -758,7 +759,7 @@ function loop(now) {
   assistTimer -= dt;
   if (match.state !== 'RALLY') prediction = NO_PREDICTION;
   else if (assistTimer <= 0) {
-    prediction = predictPlayerHit(ball);
+    prediction = stablePrediction.update(ball, predictPlayerHit(ball));
     assistTimer = ASSIST_REFRESH;
   }
   shotMarker.update(prediction);

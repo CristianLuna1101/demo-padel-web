@@ -136,11 +136,14 @@ export class OnlineView {
       const rz = Math.min(-1, Math.max(...rivals.map((o) => o.pos.z)));
       const f = Math.min(1, Math.max(0, (b.pos.z - rz) / (FULL_LEAD_Z - rz)));
       let lead = Math.min(MAX_LEAD, rtt + STEP / 2) * f;
+      // Sin el ruido aleatorio de la reja: si no, cada foto adelantaría la bola a un sitio distinto.
+      b.predict = true;
       while (lead > 1e-4 && b.active) {
         const h = Math.min(STEP, lead);
         stepBall(b, h);
         lead -= h;
       }
+      b.predict = false;
     }
     const o = this.ballOffset;
     const ex = prev.x - b.pos.x;
