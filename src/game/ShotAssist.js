@@ -4,6 +4,7 @@ import { WALL_OUTER, OUT_MAX_X } from './CourtBounds.js';
 const HORIZON = 3.2;
 const DT = 1 / 60;
 const HIT_Y = { MIN: 0.4, MAX: 1.4, IDEAL: 1.0 };
+const RISING_VY = 0.3;
 
 // Predice dónde bota la bola en el campo del jugador y dónde podrá golpearla tras salir de la pared
 // o, si sale de la pista tras botar, dónde alcanzarla por fuera.
@@ -33,11 +34,8 @@ export function predictPlayerHit(ball) {
       result.bounce = { x: s.x, z: s.z };
     }
     if (s.bounces >= 1 && s.walls > ball.walls && s.wall.side > 0) wallSeen = true;
-    if (!wallSeen || s.vz >= 0 || s.y < HIT_Y.MIN || s.y > HIT_Y.MAX) {
-      // Solo vale el primer tramo en que se puede golpear: si se elige entre varios, el punto salta de uno a otro.
-      if (result.wall && result.wall.type !== 'out') break;
-      continue;
-    }
+    // Solo cuando la bola ya baja: justo al salir de la pared sube pegada al cristal y no es buen sitio para golpear.
+    if (!wallSeen || s.vz >= 0 || s.vy > RISING_VY || s.y < HIT_Y.MIN || s.y > HIT_Y.MAX) continue;
     const err = Math.abs(s.y - HIT_Y.IDEAL);
     if (!result.wall || err < bestErr) {
       bestErr = err;
@@ -49,6 +47,7 @@ export function predictPlayerHit(ball) {
 
 const JUMP = 0.7;
 const CONFIRM = 2;
+const REACHED = 0.8;
 const same = (a, b) => Math.hypot(a.x - b.x, a.z - b.z) < JUMP;
 
 // Evita que el marcador parpadee entre dos sitios: con la bola en el mismo tramo (mismo golpe, paredes
@@ -72,7 +71,10 @@ export class StablePrediction {
       this.pending = { bounce: null, wall: null };
       return raw;
     }
-    this.current = { bounce: this.#pick('bounce', raw.bounce), wall: this.#pick('wall', raw.wall) };
+    // Cuando la bola llega al punto marcado (o lo pasa) el marcador se queda quieto: si no, la persigue.
+    const w = this.current.wall;
+    const reached = w && (Math.hypot(ball.pos.x - w.x, ball.pos.z - w.z) < REACHED || (ball.vel.z < 0 && ball.pos.z < w.z));
+    this.current = { bounce: this.#pick('bounce', raw.bounce), wall: reached ? w : this.#pick('wall', raw.wall) };
     return this.current;
   }
 

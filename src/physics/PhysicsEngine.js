@@ -186,6 +186,7 @@ export function predictTrajectory(ball, horizon, dt = 1 / 60) {
       x: sim.pos.x,
       y: sim.pos.y,
       z: sim.pos.z,
+      vy: sim.vel.y,
       vz: sim.vel.z,
       bounces: sim.bounces,
       walls: sim.walls,
