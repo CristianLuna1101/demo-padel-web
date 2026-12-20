@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { Arena } from './scene/Arena.js';
 import { CourtLights } from './scene/CourtLights.js';
 import { COURT, PHYSICS, COLORS } from './config/constants.js';
 import { CourtBuilder } from './scene/CourtBuilder.js';
@@ -85,6 +86,7 @@ scene.add(sun);
 scene.add(sun.target);
 
 new CourtBuilder().build(scene);
+new Arena().build(scene);
 
 const ball = createBallState();
 const ballMesh = new BallMesh(scene);
@@ -332,7 +334,7 @@ controls.target.set(CAMERA_TARGET.x, CAMERA_TARGET.y, CAMERA_TARGET.z);
 controls.enableDamping = true;
 controls.maxPolarAngle = Math.PI / 2 - 0.05;
 controls.minDistance = 3;
-controls.maxDistance = 40;
+controls.maxDistance = 22;
 controls.enabled = false;
 controls.update();
 

@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { COURT } from '../config/constants.js';
 
-// Iluminación de pista cubierta de noche: 4 torres de focos en las esquinas (sin sombras, solo la luz
-// principal de main.js las proyecta), luz de cielo/suelo y un entorno para que cristal y metal reflejen.
-const TOWER = { X: COURT.HALF_WIDTH + 1.1, Z: COURT.HALF_LENGTH - 2.5, HEIGHT: 7.5 };
-const SPOT = { COLOR: 0xfff1dc, INTENSITY: 38, ANGLE: 0.95, PENUMBRA: 0.6, DECAY: 1.1, DISTANCE: 30 };
+// Iluminación de pabellón: 4 focos colgados del techo sobre las esquinas de la pista (sin sombras, solo la
+// luz principal de main.js las proyecta), luz de cielo/suelo y un entorno para que cristal y metal reflejen.
+const TOWER = { X: COURT.HALF_WIDTH + 1.1, Z: COURT.HALF_LENGTH - 2.5, HEIGHT: 10.2 };
+const SPOT = { COLOR: 0xfff1dc, INTENSITY: 52, ANGLE: 0.85, PENUMBRA: 0.6, DECAY: 1.1, DISTANCE: 35 };
+const HANGER = 1.2; // varilla desde la cercha hasta el foco
 
 export class CourtLights {
   build(scene, renderer) {
@@ -19,7 +20,7 @@ export class CourtLights {
 
     const poleMat = new THREE.MeshStandardMaterial({ color: 0x4a5058, metalness: 0.7, roughness: 0.4 });
     const lampMat = new THREE.MeshStandardMaterial({ color: 0x222222, emissive: 0xfff3dd, emissiveIntensity: 2.2 });
-    const poleGeo = new THREE.CylinderGeometry(0.07, 0.1, TOWER.HEIGHT, 10);
+    const poleGeo = new THREE.CylinderGeometry(0.04, 0.04, HANGER, 6);
     const headGeo = new THREE.BoxGeometry(0.9, 0.35, 0.12);
     const group = new THREE.Group();
     for (const sx of [-1, 1]) {
@@ -27,9 +28,9 @@ export class CourtLights {
         const x = sx * TOWER.X;
         const z = sz * TOWER.Z;
         const pole = new THREE.Mesh(poleGeo, poleMat);
-        pole.position.set(x, TOWER.HEIGHT / 2, z);
+        pole.position.set(x, TOWER.HEIGHT + HANGER / 2, z);
         const head = new THREE.Mesh(headGeo, lampMat);
-        head.position.set(x - sx * 0.15, TOWER.HEIGHT, z);
+        head.position.set(x, TOWER.HEIGHT, z);
         head.lookAt(0, 0, sz * 3);
         group.add(pole, head);
 
