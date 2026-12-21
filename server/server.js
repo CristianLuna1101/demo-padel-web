@@ -290,7 +290,14 @@ async function serveStatic(req, res) {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
     return res.end(JSON.stringify({ ok: true, rooms: rooms.size }));
   }
-  const path = url.pathname === '/' ? '/index.html' : decodeURIComponent(url.pathname);
+  let path;
+  try {
+    path = url.pathname === '/' ? '/index.html' : decodeURIComponent(url.pathname);
+  } catch {
+    // Una ruta con % mal formado tumbaba el servidor entero.
+    res.writeHead(400);
+    return res.end('Ruta no válida');
+  }
   const file = normalize(join(ROOT, path));
   const allowed =
     path === '/index.html' ||
