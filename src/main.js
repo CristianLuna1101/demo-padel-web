@@ -23,6 +23,10 @@ import { OnlineView } from './net/OnlineView.js';
 // Encuadre: el fondo propio (jugador y bola junto al cristal) tiene que verse entero.
 const CAMERA_POS = { x: 0, y: 7.5, z: 17 };
 const CAMERA_TARGET = { x: 0, y: 0, z: 1.5 };
+// En móvil (controles táctiles) la pantalla es pequeña: cámara más cerca y algo más baja, mirando un poco
+// más hacia tu campo para que tus pies sigan dentro del encuadre.
+const CAMERA_POS_TOUCH = { x: 0, y: 6.4, z: 14.5 };
+const CAMERA_TARGET_TOUCH = { x: 0, y: 0, z: 2.3 };
 const CAMERA_FOV = 55;
 const MIN_ASPECT = 1.3;
 const CAMERA_FOLLOW_X = 0.3;
@@ -388,12 +392,14 @@ function updateGameCamera(dt) {
   const over = Math.max(0, Math.abs(px) - CAMERA_OUT.START);
   const targetX = px * CAMERA_FOLLOW_X + Math.sign(px) * over * CAMERA_OUT.FOLLOW;
   const t = 1 - Math.exp(-6 * dt);
+  const pos = touch.active ? CAMERA_POS_TOUCH : CAMERA_POS;
+  const target = touch.active ? CAMERA_TARGET_TOUCH : CAMERA_TARGET;
   camera.position.x += (targetX - camera.position.x) * t;
-  camera.position.y += (CAMERA_POS.y - camera.position.y) * t;
-  camera.position.z += (CAMERA_POS.z - camera.position.z) * t;
+  camera.position.y += (pos.y - camera.position.y) * t;
+  camera.position.z += (pos.z - camera.position.z) * t;
   const cx = camera.position.x;
   const lookX = cx - Math.sign(cx) * Math.max(0, Math.abs(cx) - CAMERA_OUT.START * CAMERA_FOLLOW_X) * CAMERA_OUT.LOOK;
-  camLook.set(lookX, CAMERA_TARGET.y, CAMERA_TARGET.z);
+  camLook.set(lookX, target.y, camLook.z + (target.z - camLook.z) * t);
   camera.lookAt(camLook);
 }
 
