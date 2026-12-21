@@ -54,6 +54,7 @@
     #charge .tick { position: absolute; top: -3px; width: 2px; height: 14px; background: #fff; opacity: 0.8; }
     #score.guest tr.player .name { color: #6ea0ff; }
     #score.guest tr.ai .name { color: #ff6b75; }
+    .panel button.fullscreen { margin-top: 10px; padding: 9px 14px; font-weight: 700; }
     .panel button.online { margin-top: 10px; padding: 9px 26px; font-weight: 700; background: #2563eb; border-color: #6ea0ff; }
     .online-panel { width: 380px; }
     .online-panel section[hidden] { display: none; }
@@ -191,7 +192,7 @@
           <button data-golden="on">Sí</button><button data-golden="off">No (ventaja)</button>
         </div>
         <button class="primary" data-action="start">Empezar</button>
-        <div><button class="online" data-action="online">Jugar online</button></div>
+        <div><button class="online" data-action="online">Jugar online</button> <button class="fullscreen" data-action="fullscreen" id="fullscreen-btn">⛶ Pantalla completa</button></div>
         <div class="hint keys">Enter: empezar · 1/2/3: dificultad</div>
       </div>
     </div>

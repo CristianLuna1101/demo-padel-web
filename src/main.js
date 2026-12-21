@@ -496,6 +496,18 @@ function showMatchOver() {
   setAppState('over');
 }
 
+// Botón del menú para jugar en pantalla completa (en móvil, además, se pone sola al empezar).
+const fullscreenBtn = document.getElementById('fullscreen-btn');
+function toggleFullscreen() {
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  else if (touch.active) touch.enterFullscreen(); // también gira a horizontal
+  else document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+}
+if (!document.documentElement.requestFullscreen) fullscreenBtn.hidden = true;
+document.addEventListener('fullscreenchange', () => {
+  fullscreenBtn.textContent = document.fullscreenElement ? '⛶ Salir de pantalla completa' : '⛶ Pantalla completa';
+});
+
 for (const b of levelButtons) b.addEventListener('click', () => setDifficulty(b.dataset.level));
 for (const b of goldenButtons) b.addEventListener('click', () => setGoldenPoint(b.dataset.golden === 'on'));
 for (const b of modeButtons) b.addEventListener('click', () => setMode(b.dataset.mode === 'doubles'));
@@ -509,6 +521,7 @@ const ACTIONS = {
     setAppState('menu');
   },
   online: () => lobby.open(),
+  fullscreen: toggleFullscreen,
 };
 for (const b of document.querySelectorAll('[data-action]')) b.addEventListener('click', () => ACTIONS[b.dataset.action]());
 setDifficulty(options.level);
