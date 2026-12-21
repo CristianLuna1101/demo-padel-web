@@ -15,7 +15,7 @@ import { TeamCoordinator } from './game/TeamCoordinator.js';
 import { MatchManager } from './game/MatchManager.js';
 import { predictPlayerHit, StablePrediction } from './game/ShotAssist.js';
 import { ShotMarker } from './scene/ShotMarker.js';
-import { SHOT, REMATE_CHARGE, KILL } from './game/ShotPlanner.js';
+import { REMATE_CHARGE, KILL } from './game/ShotPlanner.js';
 import { TouchControls } from './input/TouchControls.js';
 import { OnlineLobby } from './net/OnlineLobby.js';
 import { OnlineView } from './net/OnlineView.js';
@@ -35,7 +35,6 @@ const CAMERA_OUT = { START: 4.6, FOLLOW: 0.75, LOOK: 0.3 };
 // La retícula puede salir de la pista: con globo o remate la bola bota dentro y sale por ese lado (x3/x4).
 const AIM_BOUNDS = { X_MIN: -8, X_MAX: 8, Z_MIN: -12.5, Z_MAX: -0.5 };
 const ASSIST_REFRESH = 0.05;
-const SHOT_LABEL_TIME = 1.2;
 const MATCH_OVER_DELAY = 2.2;
 // La ayuda de controles se ve unos segundos al empezar, en pausa y con F1.
 const HELP_TIME = 6;
@@ -43,8 +42,6 @@ const HELP_TIME = 6;
 const DEBUG = new URLSearchParams(location.search).has('debug');
 let helpTimer = 0;
 let helpPinned = false;
-const MISS_LABEL = { net: 'a la red', out: 'fuera' };
-const MISS_REASON = { unforced: 'error no forzado', shot: 'golpe difícil', contact: 'mal contacto', charge: 'demasiada carga', low: 'bola muy baja', line: 'muy pegado a la línea' };
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(COLORS.BACKGROUND);
@@ -223,12 +220,6 @@ function updateHud() {
 function showNotice(text) {
   shotLabel = text;
   shotLabelTimer = NOTICE_TIME;
-}
-
-function announceShot(who, type, miss = null) {
-  const fail = miss ? ` · ¡${MISS_LABEL[miss.kind]}! (${MISS_REASON[miss.reason]})` : '';
-  shotLabel = `${who}: ${SHOT[type].label}${fail}`;
-  shotLabelTimer = SHOT_LABEL_TIME;
 }
 
 function tryPlayerServe() {
@@ -720,9 +711,7 @@ function onlineFrame(dt, now) {
   v.update(dt, now, player);
 
   for (const e of v.takeEvents()) {
-    const who = e.rel === 'me' ? 'Tú' : seatName(e.seat);
     if (e.rel === 'me') touch.buzz();
-    announceShot(who, e.shot, e.rel === 'me' ? e.miss : null);
     hitFx(v.ballDisplay, speedOf(v.ball.vel), e.shot);
   }
   for (const f of v.takeImpacts()) {
@@ -835,13 +824,8 @@ function loop(now) {
   const partnerHit = !!partner && !serving && !blockPlayerTeam && !playerHit && partner.update(dt, ball, midpoint(ai.pos, ai2.pos));
   const aiHit = !serving && !blockAiTeam && ai.update(dt, ball, rivalsPos);
   const ai2Hit = !!ai2 && !serving && !blockAiTeam && !aiHit && ai2.update(dt, ball, rivalsPos);
-  if (playerHit) {
-    announceShot('Jugador', player.lastShot, player.lastMiss);
-    touch.buzz();
-  }
-  if (partnerHit) announceShot('Compañero', partner.lastShot);
-  if (aiHit) announceShot('IA', ai.lastShot);
-  if (ai2Hit) announceShot('IA', ai2.lastShot);
+  // Sin rótulo por golpe: solo se anuncian los puntos (fuera, red, por 3...) en el marcador.
+  if (playerHit) touch.buzz();
   for (const [hit, who] of [[playerHit, player], [partnerHit, partner], [aiHit, ai], [ai2Hit, ai2]]) if (hit) hitFx(ball.pos, speedOf(ball.vel), who.lastShot);
   shotLabelTimer = Math.max(0, shotLabelTimer - dt);
   if (helpTimer > 0 && (helpTimer -= dt) <= 0) updateHelp();
