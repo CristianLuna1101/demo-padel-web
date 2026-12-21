@@ -194,7 +194,7 @@ export class OnlineMatch {
       const someoneHit = teamHit.player || teamHit.ai;
       let hit = false;
       if (p.human) hit = this.#humanUpdate(seat, block[team] || someoneHit);
-      else if (!someoneHit) hit = !block[team] && p.update(TICK, ball, midpoint(teams[team === 'player' ? 'ai' : 'player']));
+      else if (!someoneHit) hit = p.update(TICK, ball, midpoint(teams[team === 'player' ? 'ai' : 'player']), !block[team]);
       if (hit) {
         teamHit[team] = true;
         this.events.push({ seat, shot: p.lastShot, miss: p.human ? p.lastMiss : null });

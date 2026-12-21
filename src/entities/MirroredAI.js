@@ -18,7 +18,7 @@ export const flip = (v) => ({ x: -v.x, y: v.y, z: -v.z });
 
 export class MirroredAI {
   constructor(level) {
-    this.ai = new AIController(level);
+    this.ai = new AIController(level, { partner: true });
     this.pos = mirroredVector(this.ai.pos);
     this.aimPos = mirroredVector(this.ai.aimPos);
     this.view = { pos: {}, vel: {} };
@@ -50,9 +50,9 @@ export class MirroredAI {
     return v;
   }
 
-  update(dt, ball, opponentPos = null) {
+  update(dt, ball, opponentPos = null, canHit = true) {
     const view = this.#syncView(ball);
-    const hit = this.ai.update(dt, view, opponentPos && flip(opponentPos));
+    const hit = this.ai.update(dt, view, opponentPos && flip(opponentPos), canHit);
     if (!hit) return false;
     Object.assign(ball.vel, flip(view.vel));
     resetContacts(ball);

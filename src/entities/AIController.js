@@ -32,19 +32,30 @@ const FAST_SPEED = 22;
 const NET_HOME = { Z: -3.6, FOLLOW_X: 0.4, FOLLOW_X_DOUBLES: 0.2, FROM_Z: -6.5 };
 const NET_APPROACH_SHOTS = new Set(['lob', 'bandeja', 'remate', 'flat', 'soft']);
 
+// Saque ajustado al cristal lateral: cuanto antes lo toque tras botar (s), más difícil es de restar.
+const TIGHT_SERVE = { FROM: 0.4, FULL: 0.2 };
+
+// serveReaction: reacción al saque, contada desde el golpe (vuela ~1 s). serveGlass: fallo extra con un saque muy ajustado al cristal.
 // Equilibrado con pruebas automáticas, ya con fallos del jugador (bot "jugador medio" gana ~65 % de puntos en Fácil, ~50 % en Medio, ~35 % en Difícil).
 export const DIFFICULTY = {
-  easy: { label: 'Fácil', reaction: 0.48, speed: 0.72, readError: 0.8, wallRead: 0.8, leaveSense: 0.3, aimError: 1.05, whiffChance: 0.14, errorChance: 0.2, power: 0.8, lobChance: 0.35, lobDeepChance: 0.08, softChance: 0.12, fastChance: 0, netChance: 0.08, overhead: 0.2, smashChance: 0.2, killChance: 0, dropChance: 0.04, contraChance: 0, goesOut: false },
-  medium: { label: 'Medio', reaction: 0.28, speed: 0.86, readError: 0.5, wallRead: 0.5, leaveSense: 0.7, aimError: 0.8, whiffChance: 0.08, errorChance: 0.14, power: 0.88, lobChance: 0.5, lobDeepChance: 0.12, softChance: 0.15, fastChance: 0.1, netChance: 0.2, overhead: 0.6, smashChance: 0.4, killChance: 0.3, dropChance: 0.1, contraChance: 0.3, goesOut: true },
-  hard: { label: 'Difícil', reaction: 0.22, speed: 0.92, readError: 0.38, wallRead: 0.34, leaveSense: 0.95, aimError: 0.6, whiffChance: 0.05, errorChance: 0.1, power: 0.94, lobChance: 0.6, lobDeepChance: 0.15, softChance: 0.18, fastChance: 0.15, netChance: 0.3, overhead: 0.9, smashChance: 0.55, killChance: 0.5, dropChance: 0.18, contraChance: 0.45, goesOut: true },
+  easy: { label: 'Fácil', reaction: 0.48, serveReaction: 1, serveGlass: 0.25, speed: 0.72, readError: 0.8, wallRead: 0.8, leaveSense: 0.3, aimError: 1.05, whiffChance: 0.14, errorChance: 0.25, power: 0.8, lobChance: 0.35, lobDeepChance: 0.08, softChance: 0.12, fastChance: 0, netChance: 0.08, overhead: 0.2, smashChance: 0.2, killChance: 0, dropChance: 0.04, contraChance: 0, goesOut: false },
+  medium: { label: 'Medio', reaction: 0.28, serveReaction: 0.85, serveGlass: 0.17, speed: 0.86, readError: 0.5, wallRead: 0.5, leaveSense: 0.7, aimError: 0.8, whiffChance: 0.08, errorChance: 0.24, power: 0.88, lobChance: 0.5, lobDeepChance: 0.12, softChance: 0.15, fastChance: 0.1, netChance: 0.2, overhead: 0.6, smashChance: 0.4, killChance: 0.3, dropChance: 0.1, contraChance: 0.3, goesOut: true },
+  hard: { label: 'Difícil', reaction: 0.22, serveReaction: 0.7, serveGlass: 0.1, speed: 0.92, readError: 0.38, wallRead: 0.34, leaveSense: 0.95, aimError: 0.6, whiffChance: 0.05, errorChance: 0.2, power: 0.94, lobChance: 0.6, lobDeepChance: 0.15, softChance: 0.18, fastChance: 0.15, netChance: 0.3, overhead: 0.9, smashChance: 0.55, killChance: 0.5, dropChance: 0.18, contraChance: 0.45, goesOut: true },
 };
 export const DIFFICULTY_KEYS = ['easy', 'medium', 'hard'];
 // Rivales en dobles: con dos cubriendo la pista importan menos la reacción y la velocidad,
 // así que la diferencia entre niveles se marca con los fallos y la precisión.
 export const DOUBLES_ADJUST = {
   easy: { errorChance: 0.29, aimError: 1.2 },
-  medium: { errorChance: 0.17 },
-  hard: { errorChance: 0.07, aimError: 0.5 },
+  medium: { errorChance: 0.2 },
+  hard: { errorChance: 0.14, aimError: 0.5 },
+};
+
+// Compañero del jugador en dobles: falla menos que un rival del mismo nivel.
+export const PARTNER_ADJUST = {
+  easy: { errorChance: 0.2 },
+  medium: { errorChance: 0.14 },
+  hard: { errorChance: 0.1 },
 };
 
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
@@ -52,8 +63,8 @@ const rand = (min, max) => min + Math.random() * (max - min);
 const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) / 0.5;
 
 export class AIController {
-  constructor(level = 'medium', { doubles = false } = {}) {
-    this.doubles = doubles;
+  constructor(level = 'medium', { doubles = false, partner = false } = {}) {
+    this.adjust = partner ? PARTNER_ADJUST : doubles ? DOUBLES_ADJUST : null;
     this.setDifficulty(level);
     this.pos = { x: HOME.x, y: 0, z: HOME.z };
     this.swingTimer = 0;
@@ -71,6 +82,7 @@ export class AIController {
     this.plan = null;
     this.wantsContra = false;
     this.leaving = false;
+    this.returning = false;
     this.willWhiff = false;
     this.ballDone = false;
     this.home = { ...HOME };
@@ -84,14 +96,15 @@ export class AIController {
   setDifficulty(level) {
     if (!DIFFICULTY[level]) return;
     this.level = level;
-    this.skill = this.doubles ? { ...DIFFICULTY[level], ...DOUBLES_ADJUST[level] } : DIFFICULTY[level];
+    this.skill = this.adjust ? { ...DIFFICULTY[level], ...this.adjust[level] } : DIFFICULTY[level];
   }
 
   get speed() {
     return PLAYER.SPEED * this.skill.speed;
   }
 
-  update(dt, ball, opponentPos = null) {
+  // canHit = false: saque rival en vuelo. Lo lee y se coloca, pero no puede tocarlo hasta que bote.
+  update(dt, ball, opponentPos = null, canHit = true) {
     this.swingTimer = Math.max(0, this.swingTimer - dt);
     this.cooldown = Math.max(0, this.cooldown - dt);
     this.predictTimer -= dt;
@@ -99,7 +112,7 @@ export class AIController {
 
     const incoming = ball.active && (ball.vel.z < 0 || ball.pos.z < 0 || (regionOf(ball.pos.x) !== 0 && ball.bounces >= 1)) && ball.lastHitBy !== 'ai';
 
-    if (incoming && !this.wasIncoming) this.#onNewBall(ball);
+    if (incoming && !this.wasIncoming) this.#onNewBall(ball, !canHit);
     this.wasIncoming = incoming;
     this.reactionTimer = Math.max(0, this.reactionTimer - dt);
 
@@ -121,7 +134,7 @@ export class AIController {
 
       const dist = Math.hypot(ball.pos.x - this.pos.x, ball.pos.y - HIT_CENTER_Y, ball.pos.z - this.pos.z);
       const planReady = !this.plan || (ball.walls >= this.plan.walls && ball.bounces >= this.plan.bounces);
-      if (dist <= HIT_RADIUS && isHittableBy(ball, -1) && canReachAcross(this.pos.x, ball) && this.cooldown <= 0 && !this.ballDone && !this.leaving && planReady) {
+      if (canHit && dist <= HIT_RADIUS && isHittableBy(ball, -1) && canReachAcross(this.pos.x, ball) && this.cooldown <= 0 && !this.ballDone && !this.leaving && planReady) {
         this.ballDone = true;
         if (this.willWhiff) {
           this.swingTimer = SWING_TIME;
@@ -140,16 +153,17 @@ export class AIController {
     return false;
   }
 
-  #onNewBall(ball) {
-    const { reaction, readError, wallRead, leaveSense, whiffChance } = this.skill;
-    this.reactionTimer = reaction * rand(0.8, 1.2);
+  #onNewBall(ball, isServe) {
+    const { reaction, serveReaction, serveGlass, readError, wallRead, leaveSense, whiffChance } = this.skill;
+    this.returning = isServe;
+    this.reactionTimer = (isServe ? serveReaction : reaction) * rand(0.8, 1.2);
     this.readOffset.x = gauss() * readError;
     this.readOffset.z = gauss() * readError;
     this.wallOffset.x = gauss() * wallRead;
     this.wallOffset.z = gauss() * wallRead;
-    this.willWhiff = Math.random() < whiffChance;
+    this.willWhiff = Math.random() < whiffChance + (isServe ? serveGlass * AIController.#serveTightness(ball) : 0);
     this.wantsContra = Math.random() < this.skill.contraChance;
-    this.leaving = AIController.#isLosingShot(ball) && Math.random() < leaveSense;
+    this.leaving = (AIController.#isLosingShot(ball) || (isServe && AIController.#isFenceServe(ball))) && Math.random() < leaveSense;
     this.plan = null;
     this.ballDone = false;
     this.predictTimer = 0;
@@ -165,10 +179,31 @@ export class AIController {
     return false;
   }
 
+  // 0 = saque normal, 1 = toca el cristal lateral nada más botar.
+  static #serveTightness(ball) {
+    let bounceT = null;
+    for (const s of predictTrajectory(ball, PREDICT.HORIZON, PREDICT.DT)) {
+      if (s.bounces >= 2) return 0;
+      if (bounceT === null && s.bounces === 1) bounceT = s.t;
+      if (s.walls === ball.walls) continue;
+      const lateral = Math.abs(s.x) > COURT.HALF_WIDTH - 0.3 && Math.abs(s.z) < COURT.HALF_LENGTH - 0.3;
+      if (bounceT === null || !lateral) return 0;
+      return clamp((TIGHT_SERVE.FROM - (s.t - bounceT)) / (TIGHT_SERVE.FROM - TIGHT_SERVE.FULL), 0, 1);
+    }
+    return 0;
+  }
+
+  // Saque que tras botar toca la reja: es falta, conviene dejarlo pasar.
+  static #isFenceServe(ball) {
+    const s = predictTrajectory(ball, PREDICT.HORIZON, PREDICT.DT).find((p) => p.walls > ball.walls);
+    return !!s && s.wall.type === 'fence' && s.wall.bounces === 1;
+  }
+
   #predictIntercept(ball) {
     let best = null;
     let fallback = null;
     for (const s of predictTrajectory(ball, PREDICT.HORIZON, PREDICT.DT)) {
+      if (this.returning && s.bounces === 0) continue; // el saque no se puede volear
       const out = regionOf(s.x) !== 0;
       if (s.bounces >= 2 || s.z > (out ? OUT_Z_RANGE[1] : BOUNDS.Z_MAX)) continue;
       if (s.bounces === 0 && s.walls > ball.walls && s.wall.side < 0) break;
@@ -277,8 +312,26 @@ export class AIController {
     this.home.z = approach ? NET_HOME.Z : HOME.z;
   }
 
+  // Olvida la bola anterior: si no, tras un golpe al aire la IA ignoraría los saques siguientes.
+  #resetRead() {
+    this.wasIncoming = false;
+    this.returning = false;
+    this.ballDone = false;
+    this.leaving = false;
+    this.willWhiff = false;
+    this.wantsContra = false;
+    this.plan = null;
+    this.reactionTimer = 0;
+    this.predictTimer = 0;
+    this.cooldown = 0;
+    // Espera donde le ha colocado MatchManager, no camino del centro.
+    this.moveTarget.x = this.pos.x;
+    this.moveTarget.z = this.pos.z;
+  }
+
   // Lo llama MatchManager al preparar cada saque.
   newPoint() {
+    this.#resetRead();
     this.home.x = this.laneX;
     this.home.z = HOME.z;
     this.lastBallHitter = null;

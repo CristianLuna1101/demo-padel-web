@@ -813,7 +813,7 @@ function loop(now) {
   input.aimZ = aim.z;
   const serving = match.isServing;
   const serveFlight = match.serveInPlay && ball.bounces === 0;
-  // El equipo que resta no puede tocar el saque antes de que bote.
+  // El equipo que resta no puede tocar el saque antes de que bote (la IA sí lo ve venir y se coloca).
   const blockPlayerTeam = serveFlight && match.server === 'ai';
   const blockAiTeam = serveFlight && match.server === 'player';
   input.blockHit = blockPlayerTeam;
@@ -821,9 +821,9 @@ function loop(now) {
   input.releaseHit = false;
   for (const c of coordinators) c.update(ball);
   const rivalsPos = partner ? midpoint(player.pos, partner.pos) : player.pos;
-  const partnerHit = !!partner && !serving && !blockPlayerTeam && !playerHit && partner.update(dt, ball, midpoint(ai.pos, ai2.pos));
-  const aiHit = !serving && !blockAiTeam && ai.update(dt, ball, rivalsPos);
-  const ai2Hit = !!ai2 && !serving && !blockAiTeam && !aiHit && ai2.update(dt, ball, rivalsPos);
+  const partnerHit = !!partner && !serving && !playerHit && partner.update(dt, ball, midpoint(ai.pos, ai2.pos), !blockPlayerTeam);
+  const aiHit = !serving && ai.update(dt, ball, rivalsPos, !blockAiTeam);
+  const ai2Hit = !!ai2 && !serving && !aiHit && ai2.update(dt, ball, rivalsPos, !blockAiTeam);
   // Sin rótulo por golpe: solo se anuncian los puntos (fuera, red, por 3...) en el marcador.
   if (playerHit) touch.buzz();
   for (const [hit, who] of [[playerHit, player], [partnerHit, partner], [aiHit, ai], [ai2Hit, ai2]]) if (hit) hitFx(ball.pos, speedOf(ball.vel), who.lastShot);
