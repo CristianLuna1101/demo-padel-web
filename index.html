@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="assets/app.webmanifest">
+  <link rel="apple-touch-icon" href="assets/icono-180.png">
   <title>Padel 3D Demo</title>
   <link rel="icon" href="data:,">
   <style>
@@ -54,7 +57,11 @@
     #charge .tick { position: absolute; top: -3px; width: 2px; height: 14px; background: #fff; opacity: 0.8; }
     #score.guest tr.player .name { color: #6ea0ff; }
     #score.guest tr.ai .name { color: #ff6b75; }
-    .panel button.fullscreen { margin-top: 10px; padding: 9px 14px; font-weight: 700; }
+    .menu-panel { position: relative; }
+    .panel button.fs-btn { position: absolute; top: 10px; right: 10px; margin: 0; padding: 6px; line-height: 0; border-radius: 8px; opacity: 0.8; }
+    .fs-btn .fs-off, .fs-btn.on .fs-on, .panel button.fs-btn[hidden], .fs-tip[hidden] { display: none; }
+    .fs-btn.on .fs-off { display: inline; }
+    .fs-tip { max-width: 340px; margin: 10px auto 0; font-size: 12px; color: #c9d1d9; }
     .panel button.online { margin-top: 10px; padding: 9px 26px; font-weight: 700; background: #2563eb; border-color: #6ea0ff; }
     .online-panel { width: 380px; }
     .online-panel section[hidden] { display: none; }
@@ -177,7 +184,10 @@
     </div>
     <div id="controls-hint">F1: Controles</div>
     <div class="screen" id="menu">
-      <div class="panel">
+      <div class="panel menu-panel">
+        <button class="fs-btn" data-action="fullscreen" id="fullscreen-btn" type="button" title="Pantalla completa" aria-label="Pantalla completa">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path class="fs-on" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><path class="fs-off" d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>
+        </button>
         <h1>Pádel 3D</h1>
         <p>Partido al mejor de 3 sets contra la IA, individual o por parejas</p>
         <h2>Dificultad</h2>
@@ -193,7 +203,8 @@
           <button data-golden="on">Sí</button><button data-golden="off">No (ventaja)</button>
         </div>
         <button class="primary" data-action="start">Empezar</button>
-        <div><button class="online" data-action="online">Jugar online</button> <button class="fullscreen" data-action="fullscreen" id="fullscreen-btn">⛶ Pantalla completa</button></div>
+        <div><button class="online" data-action="online">Jugar online</button></div>
+        <p class="fs-tip" id="fs-tip" hidden>En iPhone: Compartir → «Añadir a pantalla de inicio» y abre el juego desde ese icono.</p>
         <div class="hint keys">Enter: empezar · 1/2/3: dificultad</div>
       </div>
     </div>

@@ -497,16 +497,30 @@ function showMatchOver() {
 }
 
 // Botón del menú para jugar en pantalla completa (en móvil, además, se pone sola al empezar).
+// Safari de iPhone no tiene pantalla completa para páginas: ahí el botón explica cómo añadir el juego
+// a la pantalla de inicio, que lo abre sin barras (ver assets/app.webmanifest).
 const fullscreenBtn = document.getElementById('fullscreen-btn');
+const fullscreenTip = document.getElementById('fs-tip');
+const docEl = document.documentElement;
+const fullscreenElement = () => document.fullscreenElement || document.webkitFullscreenElement;
 function toggleFullscreen() {
-  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-  else if (touch.active) touch.enterFullscreen(); // también gira a horizontal
-  else document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+  if (fullscreenElement()) (document.exitFullscreen || document.webkitExitFullscreen).call(document)?.catch?.(() => {});
+  else if (docEl.requestFullscreen && touch.active) touch.enterFullscreen(); // también gira a horizontal
+  else if (docEl.requestFullscreen) docEl.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+  else if (docEl.webkitRequestFullscreen) docEl.webkitRequestFullscreen();
+  else fullscreenTip.hidden = !fullscreenTip.hidden;
 }
-if (!document.documentElement.requestFullscreen) fullscreenBtn.hidden = true;
-document.addEventListener('fullscreenchange', () => {
-  fullscreenBtn.textContent = document.fullscreenElement ? '⛶ Salir de pantalla completa' : '⛶ Pantalla completa';
-});
+const standalone = navigator.standalone || matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches;
+if (standalone) fullscreenBtn.hidden = true;
+for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) {
+  document.addEventListener(ev, () => {
+    const on = !!fullscreenElement();
+    const label = on ? 'Salir de pantalla completa' : 'Pantalla completa';
+    fullscreenBtn.classList.toggle('on', on);
+    fullscreenBtn.title = label;
+    fullscreenBtn.setAttribute('aria-label', label);
+  });
+}
 
 for (const b of levelButtons) b.addEventListener('click', () => setDifficulty(b.dataset.level));
 for (const b of goldenButtons) b.addEventListener('click', () => setGoldenPoint(b.dataset.golden === 'on'));

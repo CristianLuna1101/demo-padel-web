@@ -16,7 +16,7 @@ const SNAPSHOT_EVERY = 2;
 const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const ROOM_IDLE_MS = 30 * 60 * 1000;
 const HEARTBEAT_MS = 15000;
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.json': 'application/json', '.glb': 'model/gltf-binary', '.wasm': 'application/wasm', '.efkefc': 'application/octet-stream' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.json': 'application/json', '.glb': 'model/gltf-binary', '.wasm': 'application/wasm', '.efkefc': 'application/octet-stream', '.webmanifest': 'application/manifest+json' };
 
 export const rooms = new Map();
 const LEVELS = new Set(['easy', 'medium', 'hard']);
