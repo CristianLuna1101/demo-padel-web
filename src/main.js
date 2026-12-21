@@ -96,7 +96,12 @@ new CourtBuilder().build(scene);
 new Arena().build(scene);
 
 const ball = createBallState();
-const ballMesh = new BallMesh(scene);
+const ballMesh = new BallMesh(scene, camera);
+// Golpe: efecto, sonido y estela fina detrás de la bola.
+const hitFx = (pos, speed, shot) => {
+  impacts.hit(pos, speed, shot);
+  ballMesh.kickTrail(speed);
+};
 ballMesh.update(ball.pos);
 
 await PlayerMesh.preload();
@@ -717,10 +722,10 @@ function onlineFrame(dt, now) {
     const who = e.rel === 'me' ? 'Tú' : seatName(e.seat);
     if (e.rel === 'me') touch.buzz();
     announceShot(who, e.shot, e.rel === 'me' ? e.miss : null);
-    impacts.hit(v.ballDisplay, speedOf(v.ball.vel), e.shot);
+    hitFx(v.ballDisplay, speedOf(v.ball.vel), e.shot);
   }
   for (const f of v.takeImpacts()) {
-    if (f.kind === 'serve') impacts.hit(f.pos, f.speed, 'serve');
+    if (f.kind === 'serve') hitFx(f.pos, f.speed, 'serve');
     else impacts.at(f.kind, f.pos, f.speed);
   }
   impacts.update(dt);
@@ -741,7 +746,7 @@ function onlineFrame(dt, now) {
     sun.position.set(SUN_POS.x * sign, SUN_POS.y, SUN_POS.z * sign);
     if (m.st === 'MATCH_OVER' && m.tm >= MATCH_OVER_DELAY && appState !== 'over') showOnlineOver(m);
   }
-  ballMesh.update(v.ballDisplay);
+  ballMesh.update(v.ballDisplay, dt);
 
   assistTimer -= dt;
   if (!m || m.st !== 'RALLY') prediction = NO_PREDICTION;
@@ -836,20 +841,20 @@ function loop(now) {
   if (partnerHit) announceShot('Compañero', partner.lastShot);
   if (aiHit) announceShot('IA', ai.lastShot);
   if (ai2Hit) announceShot('IA', ai2.lastShot);
-  for (const [hit, who] of [[playerHit, player], [partnerHit, partner], [aiHit, ai], [ai2Hit, ai2]]) if (hit) impacts.hit(ball.pos, speedOf(ball.vel), who.lastShot);
+  for (const [hit, who] of [[playerHit, player], [partnerHit, partner], [aiHit, ai], [ai2Hit, ai2]]) if (hit) hitFx(ball.pos, speedOf(ball.vel), who.lastShot);
   shotLabelTimer = Math.max(0, shotLabelTimer - dt);
   if (helpTimer > 0 && (helpTimer -= dt) <= 0) updateHelp();
 
   const physEvents = stepBall(ball, dt);
   match.update(dt, ball, physEvents, playerHit || partnerHit, aiHit || ai2Hit, teams);
   impacts.physics(physEvents, ball);
-  if (match.serveInPlay && !serveFx) impacts.hit(ball.pos, speedOf(ball.vel), 'serve');
+  if (match.serveInPlay && !serveFx) hitFx(ball.pos, speedOf(ball.vel), 'serve');
   serveFx = match.serveInPlay;
   impacts.update(dt);
   applyEnds();
   updateHud();
   if (match.isOver && match.stateTimer >= MATCH_OVER_DELAY) showMatchOver();
-  ballMesh.update(ball.pos);
+  ballMesh.update(ball.pos, dt);
 
   assistTimer -= dt;
   if (match.state !== 'RALLY') prediction = NO_PREDICTION;
