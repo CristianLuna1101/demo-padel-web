@@ -16,7 +16,7 @@ const SEAT_COLORS = [0x1d4ed8, 0x1e40af, 0x2563eb];
 const SHIRTS = [0xe63946, 0x2a9d8f, 0xf4a261, 0xffffff, 0x264653, 0xe9c46a, 0x8ecae6, 0x6d597a, 0x111111, 0xf1faee];
 const SKINS = [0xe0ac69, 0xc68642, 0x8d5524, 0xf1c27d, 0xffdbac];
 const FILL = 0.62;
-const ADS = ['PÁDEL 3D', 'TORNEO DE INVIERNO', 'CLUB LA RED', 'DEMO PADEL WEB', 'PUNTO DE ORO', 'BANDEJA · VÍBORA · REMATE'];
+const ADS = ['PÁDEL 3D', 'TORNEO DE INVIERNO', 'CLUB LA RED', 'DEMO PADEL WEB', 'PÁDEL 3D · BETA', 'BANDEJA · GLOBO · REMATE'];
 
 let seed = 11;
 const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
