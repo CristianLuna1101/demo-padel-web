@@ -500,7 +500,8 @@ function showMatchOver() {
 // Safari de iPhone no tiene pantalla completa para páginas: ahí el botón explica cómo añadir el juego
 // a la pantalla de inicio, que lo abre sin barras (ver assets/app.webmanifest).
 const fullscreenBtn = document.getElementById('fullscreen-btn');
-const fullscreenTip = document.getElementById('fs-tip');
+const iosTip = document.getElementById('ios-tip');
+const IOS_TIP_KEY = 'padel.avisoIphone';
 const docEl = document.documentElement;
 const fullscreenElement = () => document.fullscreenElement || document.webkitFullscreenElement;
 function toggleFullscreen() {
@@ -508,10 +509,18 @@ function toggleFullscreen() {
   else if (docEl.requestFullscreen && touch.active) touch.enterFullscreen(); // también gira a horizontal
   else if (docEl.requestFullscreen) docEl.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
   else if (docEl.webkitRequestFullscreen) docEl.webkitRequestFullscreen();
-  else fullscreenTip.hidden = !fullscreenTip.hidden;
+  else iosTip.hidden = false;
+}
+function closeIosTip() {
+  iosTip.hidden = true;
+  try { localStorage.setItem(IOS_TIP_KEY, '1'); } catch {}
 }
 const standalone = navigator.standalone || matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches;
 if (standalone) fullscreenBtn.hidden = true;
+// En iPhone el aviso sale solo la primera vez; luego, al tocar el icono de pantalla completa.
+let iosTipSeen = false;
+try { iosTipSeen = !!localStorage.getItem(IOS_TIP_KEY); } catch {}
+if (!standalone && !docEl.requestFullscreen && !docEl.webkitRequestFullscreen && !iosTipSeen) iosTip.hidden = false;
 for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) {
   document.addEventListener(ev, () => {
     const on = !!fullscreenElement();
@@ -536,6 +545,7 @@ const ACTIONS = {
   },
   online: () => lobby.open(),
   fullscreen: toggleFullscreen,
+  iosTipClose: closeIosTip,
 };
 for (const b of document.querySelectorAll('[data-action]')) b.addEventListener('click', () => ACTIONS[b.dataset.action]());
 setDifficulty(options.level);
