@@ -123,11 +123,11 @@
     .t-base { position: absolute; left: calc(env(safe-area-inset-left) + 96px); top: calc(100% - 96px - env(safe-area-inset-bottom)); width: 124px; height: 124px; margin: -62px 0 0 -62px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.35); background: rgba(13, 17, 23, 0.25); opacity: 0.45; transition: opacity 0.15s; }
     .t-base.on { opacity: 1; transition: none; }
     .t-knob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: rgba(255, 255, 255, 0.55); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); }
-    .t-btn { position: absolute; pointer-events: auto; touch-action: none; font: 700 13px system-ui, sans-serif; letter-spacing: 0.08em; color: #fff; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.45); user-select: none; -webkit-user-select: none; }
+    .t-btn { position: absolute; display: flex; align-items: center; justify-content: center; padding: 0; box-sizing: border-box; overflow: hidden; white-space: nowrap; pointer-events: auto; touch-action: none; font: 700 13px system-ui, sans-serif; letter-spacing: 0.08em; color: #fff; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.45); user-select: none; -webkit-user-select: none; }
     .t-hit { right: calc(env(safe-area-inset-right) + 22px); bottom: calc(env(safe-area-inset-bottom) + 22px); width: 96px; height: 96px; background: rgba(255, 107, 117, 0.55); font-size: 14px; }
     .t-hit.serve { background: rgba(255, 209, 102, 0.6); }
     .t-lob { right: calc(env(safe-area-inset-right) + 132px); bottom: calc(env(safe-area-inset-bottom) + 28px); width: 64px; height: 64px; font-size: 12px; background: rgba(37, 99, 235, 0.55); }
-    .t-small { width: 54px; height: 54px; font-size: 11px; letter-spacing: 0.04em; background: rgba(13, 17, 23, 0.55); }
+    .t-small { width: 54px; height: 54px; font-size: 10px; letter-spacing: 0; background: rgba(13, 17, 23, 0.55); }
     .t-drop { right: calc(env(safe-area-inset-right) + 137px); bottom: calc(env(safe-area-inset-bottom) + 104px); border-color: rgba(74, 222, 128, 0.7); }
     .t-wall { right: calc(env(safe-area-inset-right) + 43px); bottom: calc(env(safe-area-inset-bottom) + 130px); border-color: rgba(255, 209, 102, 0.75); }
     .t-btn.pressed { transform: scale(0.93); border-color: #fff; filter: brightness(1.3); }
