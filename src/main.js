@@ -173,7 +173,7 @@ const hudCache = {};
 
 function setHud(key, value) {
   // En el móvil no hay clic ni espacio: el saque se hace tocando GOLPE.
-  if (touch.active && typeof value === 'string') value = value.replace('(Clic o Espacio)', '(toca GOLPE)');
+  if (touch.active && typeof value === 'string') value = value.replace('(Clic o Espacio)', '(toca SAQUE)');
   if (hudCache[key] === value) return;
   hudCache[key] = value;
   hud[key].textContent = value;
@@ -660,6 +660,7 @@ function onlineFrame(dt, now) {
   if (active) readMovement();
   else input.moveX = input.moveZ = 0;
   touch.updateAim(aim, player.pos, dt);
+  touch.setServe(!!v.match && v.serving && v.match.srvRel === 'me');
   input.aimX = aim.x;
   input.aimZ = aim.z;
   const serving = v.serving || !v.hasSnapshot;
@@ -782,6 +783,7 @@ function loop(now) {
 
   readMovement();
   touch.updateAim(aim, player.pos, dt);
+  touch.setServe(match.isServing && match.humanServes);
   input.aimX = aim.x;
   input.aimZ = aim.z;
   const serving = match.isServing;

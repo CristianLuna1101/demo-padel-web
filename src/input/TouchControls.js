@@ -185,6 +185,14 @@ export class TouchControls {
     aim.z = target.z;
   }
 
+  // Cuando te toca sacar, el botón grande pone SAQUE.
+  setServe(on) {
+    if (this.serveLabel === on) return;
+    this.serveLabel = on;
+    this.hitBtn.textContent = on ? 'SAQUE' : 'GOLPE';
+    this.hitBtn.classList.toggle('serve', on);
+  }
+
   get charging() {
     return !!this.hit;
   }
