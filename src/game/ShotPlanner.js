@@ -102,16 +102,80 @@ function planKill(from, aim, side) {
     if (!shot.clearsNet) continue;
     const exit = killExit(from, shot.vel, spin, side);
     if (!exit) continue;
-    if (exit === (lateral ? 'x3' : 'x4')) return { vel: shot.vel, spin, exit };
-    fallback ??= { vel: shot.vel, spin, exit };
+    if (exit.kind === (lateral ? 'x3' : 'x4')) return { vel: shot.vel, spin, exit: exit.kind };
+    fallback ??= { vel: shot.vel, spin, exit: exit.kind };
   }
   return fallback;
 }
 
+// Apuntar fuera de la pista: x3 si la retícula pasa del lateral, x4 si pasa del fondo.
+export function exitTarget(aim, side) {
+  const overX = Math.abs(aim.x) - COURT.HALF_WIDTH;
+  const overZ = -side * aim.z - COURT.HALF_LENGTH;
+  if (overX <= 0 && overZ <= 0) return null;
+  return overX >= overZ ? 'x3' : 'x4';
+}
+
+// Globo o remate que bota en campo rival y sale de la pista por donde apunta la retícula.
+// Elige, entre las trayectorias válidas, la que cruza el lateral/fondo más cerca del punto apuntado.
+export function planExitShot(type, from, aim, power, side) {
+  const kind = exitTarget(aim, side);
+  if (!kind || !EXIT[type]) return null;
+  const cfg = EXIT[type];
+  const p = clamp(power, 0, 1);
+  const sx = Math.sign(aim.x) || 1;
+  const bounces = [];
+  if (kind === 'x3') {
+    for (const bx of cfg.x3.x) for (const d of cfg.x3.depth) bounces.push({ x: sx * bx, z: -side * d });
+  } else {
+    const cx = clamp(aim.x, -cfg.x4.maxX, cfg.x4.maxX);
+    for (const dx of cfg.x4.dx) for (const d of cfg.x4.depth) bounces.push({ x: clamp(cx + dx, -4.2, 4.2), z: -side * d });
+  }
+  const flights = cfg.speed ? cfg.speed(p).map((v) => ({ speed: v })) : cfg.times(p).map((t) => ({ t }));
+  const found = [];
+  for (const b of bounces) {
+    for (const f of flights) {
+      const dist = Math.hypot(b.x - from.x, b.z - from.z);
+      const shot = solveFlight(from, { x: b.x, y: 0, z: b.z }, f.t ?? dist / f.speed);
+      if (!shot.clearsNet) continue;
+      const exit = killExit(from, shot.vel, cfg.spin, side);
+      if (!exit || exit.kind !== kind) continue;
+      found.push({ err: kind === 'x3' ? Math.abs(exit.z - aim.z) : Math.abs(exit.x - aim.x), vel: shot.vel });
+    }
+  }
+  // Las salidas justas (rozando el cristal o la reja) se descartan comprobando también con pasos de 1/30 y 1/144.
+  found.sort((a, b) => a.err - b.err);
+  const best = found.slice(0, 6).find((c) => EXIT_CHECK_DT.every((dt) => killExitAt(from, c.vel, cfg.spin, side, dt)?.kind === kind));
+  return best ? { type, vel: best.vel, spin: cfg.spin, exit: kind } : null;
+}
+
+const EXIT_CHECK_DT = [1 / 30, 1 / 144];
+
+const range = (a, b, step) => {
+  const out = [];
+  for (let v = a; v <= b + 1e-6; v += step) out.push(+v.toFixed(3));
+  return out;
+};
+const EXIT = {
+  lob: {
+    spin: null,
+    times: (p) => range(lerp(1.7, 2.1, p), 3.0, 0.1),
+    x3: { x: range(3.2, 4.3, 0.275), depth: range(3, 9.5, 0.5) },
+    x4: { maxX: 4, dx: [0, -1, 1], depth: range(7.5, 9.8, 0.25) },
+  },
+  remate: {
+    spin: SHOT.kill.spin,
+    speed: (p) => [lerp(21, 26, p), lerp(24, 30, p)],
+    x3: { x: range(1.5, 4.5, 0.5), depth: range(1, 6, 0.5) },
+    x4: { maxX: 3, dx: [0, -0.8, 0.8], depth: range(1, 7, 0.5) },
+  },
+};
+EXIT.kill = { ...EXIT.remate, speed: () => SHOT.kill.speed };
+
 // Se valida con dos pasos de simulación para que el resultado no dependa de los FPS.
 function killExit(from, vel, spin, side) {
   const exit = killExitAt(from, vel, spin, side, SIM_DT);
-  return exit && exit === killExitAt(from, vel, spin, side, SIM_DT_COARSE) ? exit : null;
+  return exit && exit.kind === killExitAt(from, vel, spin, side, SIM_DT_COARSE)?.kind ? exit : null;
 }
 
 function killExitAt(from, vel, spin, side, dt) {
@@ -121,11 +185,12 @@ function killExitAt(from, vel, spin, side, dt) {
     if (s.events.includes('net')) return null;
     if (Math.sign(prevZ) !== Math.sign(s.z) && s.y < SAFE_NET_Y) return null;
     prevZ = s.z;
-    if (s.bounces >= 2) return null;
+    // Sin pared antes del bote ni reja después (el rebote en la reja es aleatorio).
+    if (s.bounces >= 2 || (s.walls > 0 && (s.bounces === 0 || s.wall.type === 'fence'))) return null;
     if (s.bounces === 1 && s.events.includes('floor') && Math.sign(s.z) !== -side) return null;
     if (!s.active || s.events.includes('exit')) {
       if (s.bounces !== 1 || Math.sign(s.z) !== -side) return null;
-      return Math.abs(s.x) > COURT.HALF_WIDTH ? 'x3' : 'x4';
+      return { kind: Math.abs(s.x) > COURT.HALF_WIDTH ? 'x3' : 'x4', x: s.x, z: s.z };
     }
   }
   return null;

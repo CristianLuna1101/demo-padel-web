@@ -32,7 +32,8 @@ const MIN_ASPECT = 1.3;
 const CAMERA_FOLLOW_X = 0.3;
 // Fuera de la pista la cámara acompaña más al jugador para no perderlo detrás de la reja.
 const CAMERA_OUT = { START: 4.6, FOLLOW: 0.75, LOOK: 0.3 };
-const AIM_BOUNDS = { X_MIN: -4.8, X_MAX: 4.8, Z_MIN: -9.8, Z_MAX: -0.5 };
+// La retícula puede salir de la pista: con globo o remate la bola bota dentro y sale por ese lado (x3/x4).
+const AIM_BOUNDS = { X_MIN: -8, X_MAX: 8, Z_MIN: -12.5, Z_MAX: -0.5 };
 const ASSIST_REFRESH = 0.05;
 const SHOT_LABEL_TIME = 1.2;
 const MATCH_OVER_DELAY = 2.2;

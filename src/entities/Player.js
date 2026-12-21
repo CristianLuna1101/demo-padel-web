@@ -1,6 +1,6 @@
 import { PLAYER, COURT } from '../config/constants.js';
 import { resetContacts } from '../physics/PhysicsEngine.js';
-import { planShot, planOutsideReturn, planMiss, resolveShotType } from '../game/ShotPlanner.js';
+import { planShot, planOutsideReturn, planExitShot, planMiss, resolveShotType } from '../game/ShotPlanner.js';
 import { constrainMove, doorMagnet, canReachAcross, isHittableBy } from '../game/CourtBounds.js';
 
 const Z_RANGE = [0.6, 9.6];
@@ -14,6 +14,15 @@ const MISS_BASE = { flat: 0.02, lob: 0.03, drop: 0.07, bandeja: 0.03, remate: 0.
 const MISS_NET_SHARE = { flat: 0.5, lob: 0.15, drop: 0.8, bandeja: 0.4, remate: 0.5, kill: 0.55, contrapared: 0.6 };
 const RISK = { CONTACT: 0.4, OVERCHARGE_FROM: 0.85, OVERCHARGE: 0.12, LOW_Y: 0.35, LOW: 0.1, LINE_X: 4.2, LINE_Z: 9.2, NET_Z: 1.2, LINE: 0.15, MAX: 0.6 };
 const POWER_SHOTS = new Set(['flat', 'remate', 'kill']);
+// Retícula fuera de la pista: globo y remate buscan bote dentro y salida (x3/x4); el resto apunta al borde de la pista.
+// Si la retícula está fuera de la pista, el resto de golpes van hacia ese borde pero con margen para no salir directos.
+const COURT_AIM = { X: 4.8, Z_MIN: -9.8 };
+const EDGE_AIM = { X: 4.2, Z_MIN: -9.2 };
+const courtAim = (a) => {
+  const out = Math.abs(a.x) > COURT_AIM.X || a.z < COURT_AIM.Z_MIN;
+  const lim = out ? EDGE_AIM : COURT_AIM;
+  return { x: clamp(a.x, -lim.X, lim.X), z: Math.max(lim.Z_MIN, a.z) };
+};
 const HARD_SHOTS = new Set(['drop', 'remate', 'kill', 'contrapared']);
 export const SWING_TIME = 0.25;
 
@@ -114,12 +123,14 @@ export class Player {
     const quality = Player.contactQuality(from.x - this.pos.x, from.z - this.pos.z);
     const type = resolveShotType(hitType, from.y, charge, this.pos.z);
     const scatter = (1 - quality) * SCATTER;
-    const aim = { x: input.aimX + gauss() * scatter, z: input.aimZ + gauss() * scatter };
+    const rawAim = { x: input.aimX + gauss() * scatter, z: input.aimZ + gauss() * scatter };
+    const aim = courtAim(rawAim);
     const power = charge * (0.85 + 0.15 * quality);
     const outside = planOutsideReturn(from, aim, power, 1, type);
-    const risk = Player.missRisk(type, quality, charge, from.y, { x: input.aimX, z: input.aimZ });
+    const risk = Player.missRisk(type, quality, charge, from.y, courtAim({ x: input.aimX, z: input.aimZ }));
     const miss = !outside && Math.random() < risk.chance ? (Math.random() < MISS_NET_SHARE[type] ? 'net' : 'out') : null;
-    const shot = outside ?? (miss ? planMiss(miss, type, from, aim, power, 1) : planShot(type, from, aim, power, 1));
+    const exitShot = !outside && !miss ? planExitShot(type, from, rawAim, power, 1) : null;
+    const shot = outside ?? exitShot ?? (miss ? planMiss(miss, type, from, aim, power, 1) : planShot(type, from, aim, power, 1));
 
     Object.assign(ball.vel, shot.vel);
     resetContacts(ball);

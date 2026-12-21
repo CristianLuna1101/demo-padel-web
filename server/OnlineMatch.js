@@ -13,7 +13,7 @@ export const TICK = 1 / 60;
 export const SEATS = ['p0', 'p1', 'a0', 'a1'];
 export const seatTeam = (seat) => (seat[0] === 'p' ? 'player' : 'ai');
 const HIT_TYPES = new Set(['flat', 'lob', 'drop', 'contrapared']);
-const AIM = { X: 4.8, Z_MIN: -9.8, Z_MAX: -0.5 };
+const AIM = { X: 8, Z_MIN: -12.5, Z_MAX: -0.5 };
 const MAX_MSG_DT = 0.05;
 // Tiempo de movimiento que se acepta por adelantado (los mensajes llegan a ráfagas).
 const TIME_BANK_MAX = 0.3;
