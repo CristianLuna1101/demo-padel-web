@@ -40,6 +40,8 @@ export class TouchControls {
     root.id = 'touch';
     root.innerHTML = `
       <div class="t-zone" id="t-zone"><div class="t-base" id="t-base"><div class="t-knob" id="t-knob"></div></div></div>
+      <button class="t-btn t-small t-drop" id="t-drop" type="button">DEJADA</button>
+      <button class="t-btn t-small t-wall" id="t-wall" type="button">PARED</button>
       <button class="t-btn t-lob" id="t-lob" type="button">GLOBO</button>
       <button class="t-btn t-hit" id="t-hit" type="button">GOLPE</button>
       <button class="t-pause" id="t-pause" type="button" aria-label="Pausa">❚❚</button>`;
@@ -64,7 +66,8 @@ export class TouchControls {
     zone.addEventListener('pointermove', (e) => this.#stickMove(e));
     for (const ev of ['pointerup', 'pointercancel']) zone.addEventListener(ev, (e) => this.#stickUp(e));
 
-    for (const [btn, type] of [[this.hitBtn, 'flat'], [this.lobBtn, 'lob']]) {
+    const buttons = [[this.hitBtn, 'flat'], [this.lobBtn, 'lob'], [root.querySelector('#t-drop'), 'drop'], [root.querySelector('#t-wall'), 'contrapared']];
+    for (const [btn, type] of buttons) {
       btn.addEventListener('pointerdown', (e) => this.#hitDown(e, btn, type));
       btn.addEventListener('pointermove', (e) => this.#hitMove(e));
       btn.addEventListener('pointerup', (e) => this.#hitUp(e, true));
