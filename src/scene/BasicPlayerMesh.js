@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createAimMarker, placeAimMarker } from './AimMarker.js';
 
 const SKIN = 0xe0ac69;
 const SHORTS = 0x1d232b;
@@ -122,14 +123,7 @@ export class BasicPlayerMesh {
     });
     scene.add(this.root);
 
-    this.aimMarker = new THREE.Group();
-    const markerMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, depthWrite: false });
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.42, 32), markerMat);
-    const dot = new THREE.Mesh(new THREE.CircleGeometry(0.07, 12), markerMat);
-    ring.rotation.x = dot.rotation.x = -Math.PI / 2;
-    this.aimMarker.add(ring, dot);
-    this.aimMarker.visible = showAimMarker;
-    scene.add(this.aimMarker);
+    this.aimMarker = createAimMarker(scene, color, showAimMarker);
 
     this.prevPos = null;
     this.prevTime = performance.now();
@@ -290,7 +284,6 @@ export class BasicPlayerMesh {
     this.torso.rotation.x = -0.12 * amp - pose.lean;
     this.head.rotation.y = -this.torso.rotation.y * 0.8;
 
-    this.aimMarker.position.set(aimPos.x, 0.02, aimPos.z);
-    this.aimMarker.scale.setScalar(1 + charge * 0.6);
+    placeAimMarker(this.aimMarker, aimPos, charge);
   }
 }

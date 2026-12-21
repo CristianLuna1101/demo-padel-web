@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { BasicPlayerMesh } from './BasicPlayerMesh.js';
+import { createAimMarker, placeAimMarker } from './AimMarker.js';
 
 // Jugador 3D (assets/modelos/jugador.glb, generado con tools/modelos y comprimido con meshoptimizer)
 // animado con AnimationMixer: piernas (parado/carrera) y tronco (parado/carrera/golpe) se mezclan por separado.
@@ -72,14 +73,7 @@ export class PlayerMesh {
     this.shotWeight = Object.fromEntries(this.shotNames.map((n) => [n, 0]));
     this.lastShot = null;
 
-    this.aimMarker = new THREE.Group();
-    const markerMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, depthWrite: false });
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.42, 32), markerMat);
-    const dot = new THREE.Mesh(new THREE.CircleGeometry(0.07, 12), markerMat);
-    ring.rotation.x = dot.rotation.x = -Math.PI / 2;
-    this.aimMarker.add(ring, dot);
-    this.aimMarker.visible = showAimMarker;
-    scene.add(this.aimMarker);
+    this.aimMarker = createAimMarker(scene, color, showAimMarker);
 
     this.prevPos = null;
     this.prevTime = performance.now();
@@ -101,8 +95,7 @@ export class PlayerMesh {
     this.phase = (this.phase + speed * STRIDE * dt) % TAU;
 
     this.root.position.set(pos.x, pos.y, pos.z);
-    this.aimMarker.position.set(aimPos.x, 0.02, aimPos.z);
-    this.aimMarker.scale.setScalar(1 + charge * 0.6);
+    placeAimMarker(this.aimMarker, aimPos, charge);
     if (!this.root.visible) return;
 
     const facing = aimPos.z > pos.z ? Math.PI : 0;

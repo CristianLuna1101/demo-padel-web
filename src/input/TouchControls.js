@@ -4,10 +4,13 @@
 const STICK_RADIUS = 56;      // px que recorre el pulgar hasta velocidad máxima
 const STICK_DEAD = 0.14;      // zona muerta (fracción del radio)
 const SWIPE_START = 14;       // px de arrastre en el botón para empezar a apuntar
-const SWIPE_FULL = 80;        // px de arrastre para llegar al borde de la pista
+const SWIPE_FULL = 80;        // px de arrastre hacia delante/atrás que cubre la profundidad de la pista
 const AIM_HOLD = 0.45;        // s que se mantiene el apuntado tras soltar (el golpe sale en ese margen)
 const AUTO_AIM = { CROSS: 0.6, X_MAX: 3.4, Z: -7.2 };
 const SWIPE_AIM = { X_MAX: 4.3, Z_DEEP: -9.3, Z_SHORT: -3.5, Z_RANGE: 3.5 };
+// Pasado el borde, el dedo sigue llevando la retícula fuera de la pista (globo o remate por 3 / por 4).
+// El lateral llega al borde en 50 px para que desde GOLPE, pegado a la derecha, quede sitio para salir.
+const SWIPE_OUT = { X_EDGE_PX: 50, X_OUT_PX: 30, X_MAX: 7.5, Z_OUT_PX: 40, Z_MAX: -12 };
 const HIT_BUZZ_MS = 18;
 
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
@@ -166,10 +169,16 @@ export class TouchControls {
   }
 
   #swipeAim(h) {
-    return {
-      x: clamp((h.dx / SWIPE_FULL) * SWIPE_AIM.X_MAX, -SWIPE_AIM.X_MAX, SWIPE_AIM.X_MAX),
-      z: clamp(AUTO_AIM.Z + (h.dy / SWIPE_FULL) * SWIPE_AIM.Z_RANGE, SWIPE_AIM.Z_DEEP, SWIPE_AIM.Z_SHORT),
-    };
+    const ax = Math.abs(h.dx);
+    const x = ax <= SWIPE_OUT.X_EDGE_PX
+      ? (ax / SWIPE_OUT.X_EDGE_PX) * SWIPE_AIM.X_MAX
+      : SWIPE_AIM.X_MAX + Math.min(1, (ax - SWIPE_OUT.X_EDGE_PX) / SWIPE_OUT.X_OUT_PX) * (SWIPE_OUT.X_MAX - SWIPE_AIM.X_MAX);
+    // Hacia arriba = más profundo. Pasado el fondo se sigue hasta salir por 4.
+    const z = AUTO_AIM.Z + (h.dy / SWIPE_FULL) * SWIPE_AIM.Z_RANGE;
+    const dyEdge = ((SWIPE_AIM.Z_DEEP - AUTO_AIM.Z) / SWIPE_AIM.Z_RANGE) * SWIPE_FULL;   // px (negativo) hasta el fondo
+    const zDeep = h.dy >= dyEdge ? Math.max(SWIPE_AIM.Z_DEEP, z)
+      : SWIPE_AIM.Z_DEEP + Math.min(1, (dyEdge - h.dy) / SWIPE_OUT.Z_OUT_PX) * (SWIPE_OUT.Z_MAX - SWIPE_AIM.Z_DEEP);
+    return { x: Math.sign(h.dx) * x, z: Math.min(SWIPE_AIM.Z_SHORT, zDeep) };
   }
 
   // Escribe en aim el punto de destino: al deslizar en el botón, hacia donde va el dedo;
