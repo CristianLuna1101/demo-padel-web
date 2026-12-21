@@ -2,7 +2,9 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
   <title>Padel 3D Demo</title>
   <link rel="icon" href="data:,">
   <style>
@@ -96,6 +98,45 @@
     .wake-steps li.done::before { content: '✓'; color: #4ade80; }
     @keyframes spin { to { transform: rotate(360deg); } }
     #wake-tip { min-height: 2.6em; }
+    /* Controles táctiles (src/input/TouchControls.js): solo con body.touch y durante el juego. */
+    #touch, #rotate { display: none; }
+    body.touch canvas { touch-action: none; }
+    body.touch { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+    body.touch #hud.playing #touch { display: block; }
+    #touch { position: fixed; inset: 0; pointer-events: none; touch-action: none; }
+    .t-zone { position: absolute; left: 0; top: 0; bottom: 0; width: 50%; pointer-events: auto; }
+    .t-base { position: absolute; left: calc(env(safe-area-inset-left) + 96px); top: calc(100% - 96px - env(safe-area-inset-bottom)); width: 124px; height: 124px; margin: -62px 0 0 -62px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.35); background: rgba(13, 17, 23, 0.25); opacity: 0.45; transition: opacity 0.15s; }
+    .t-base.on { opacity: 1; transition: none; }
+    .t-knob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: rgba(255, 255, 255, 0.55); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); }
+    .t-btn { position: absolute; pointer-events: auto; touch-action: none; font: 700 13px system-ui, sans-serif; letter-spacing: 0.08em; color: #fff; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.45); user-select: none; -webkit-user-select: none; }
+    .t-hit { right: calc(env(safe-area-inset-right) + 26px); bottom: calc(env(safe-area-inset-bottom) + 26px); width: 116px; height: 116px; background: rgba(255, 107, 117, 0.55); font-size: 15px; }
+    .t-lob { right: calc(env(safe-area-inset-right) + 156px); bottom: calc(env(safe-area-inset-bottom) + 30px); width: 76px; height: 76px; background: rgba(37, 99, 235, 0.55); }
+    .t-btn.pressed { transform: scale(0.93); border-color: #fff; filter: brightness(1.3); }
+    .t-pause { position: absolute; top: calc(env(safe-area-inset-top) + 12px); right: calc(env(safe-area-inset-right) + 12px); width: 44px; height: 44px; pointer-events: auto; font: 700 14px system-ui, sans-serif; color: #fff; background: rgba(13, 17, 23, 0.72); border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 10px; }
+    body.touch #difficulty { right: calc(env(safe-area-inset-right) + 66px); }
+    body.touch #score { left: calc(env(safe-area-inset-left) + 14px); }
+    body.touch #controls-hint, body.touch .desk, body:not(.touch) .touch-only, body.touch .hint.keys { display: none; }
+    body.touch #controls { left: 50%; bottom: auto; top: 40%; transform: translateX(-50%); width: min(560px, 80vw); text-align: center; padding: 8px 12px; background: rgba(13, 17, 23, 0.6); border-radius: 10px; opacity: 0.9; }
+    body.touch #controls.hidden { opacity: 0; }
+    body.touch #charge { bottom: calc(env(safe-area-inset-bottom) + 160px); }
+    #rotate { position: fixed; inset: 0; align-items: center; justify-content: center; text-align: center; background: #0d1117; pointer-events: auto; font-size: 18px; z-index: 10; }
+    .rotate-icon { font-size: 54px; animation: rotate-phone 1.6s ease-in-out infinite; }
+    @keyframes rotate-phone { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
+    @media (orientation: portrait) { body.touch #hud:not(.in-menu) #rotate { display: flex; } }
+    /* Pantallas bajas (móvil en horizontal): menús más compactos y con scroll si no caben. */
+    @media (max-height: 500px) {
+      .screen { overflow-y: auto; align-items: flex-start; }
+      .screen > .panel { margin: auto; padding: 12px 22px; }
+      .panel h1 { font-size: 22px; margin-bottom: 2px; }
+      .panel h2 { margin: 8px 0 5px; }
+      .panel p { margin: 3px 0; font-size: 14px; }
+      .panel button { padding: 7px 14px; font-size: 14px; }
+      .panel button.primary { margin-top: 10px; padding: 9px 30px; }
+      .panel button.online { margin-top: 6px; }
+      .panel .stack { margin-top: 10px; gap: 6px; }
+      .room-code { font-size: 38px; margin: 4px 0 8px; }
+      .online-panel .loader { margin: 6px 0; }
+    }
   </style>
   <link rel="preload" href="assets/modelos/jugador.glb" as="fetch" type="model/gltf-binary" crossorigin>
   <script type="importmap">
@@ -121,10 +162,13 @@
     <div id="shot"></div>
     <div id="charge"><div id="charge-fill"></div><div class="tick" id="charge-remate"></div><div class="tick" id="charge-kill"></div></div>
     <div id="controls" class="hidden">
-      WASD: Mover | Ratón: Apuntar | Mantén clic para cargar potencia<br>
+      <span class="touch-only">Mitad izquierda: arrastra el dedo para moverte · GOLPE: mantén para cargar, suelta para golpear<br>
+      Desliza al soltar para apuntar · GLOBO: globo · Bola alta: bandeja o remate solos<br>
+      Toca GOLPE para sacar · ❚❚: pausa</span>
+      <span class="desk">WASD: Mover | Ratón: Apuntar | Mantén clic para cargar potencia<br>
       Clic Izq: Golpe | Bola alta: Bandeja (carga corta) · Remate (carga larga) · x3/x4 (carga máx. junto a la red)<br>
       Clic Der: Globo | Shift + Clic Izq: Dejada | Q + Clic: Contrapared<br>
-      C: Cámara | H: Ayuda de bote/pared | 1/2/3: Dificultad IA | M: Sonido | Esc/P: Pausa | F1: Ocultar esta ayuda
+      C: Cámara | H: Ayuda de bote/pared | 1/2/3: Dificultad IA | M: Sonido | Esc/P: Pausa | F1: Ocultar esta ayuda</span>
     </div>
     <div id="controls-hint">F1: Controles</div>
     <div class="screen" id="menu">
@@ -145,7 +189,7 @@
         </div>
         <button class="primary" data-action="start">Empezar</button>
         <div><button class="online" data-action="online">Jugar online</button></div>
-        <div class="hint">Enter: empezar · 1/2/3: dificultad</div>
+        <div class="hint keys">Enter: empezar · 1/2/3: dificultad</div>
       </div>
     </div>
     <div class="screen" id="online" hidden>
@@ -206,7 +250,7 @@
           <button data-action="restart" id="pause-restart">Reiniciar partido</button>
           <button data-action="menu">Salir al menú</button>
         </div>
-        <div class="hint">Esc / P: reanudar</div>
+        <div class="hint keys">Esc / P: reanudar</div>
       </div>
     </div>
     <div class="screen" id="over" hidden>

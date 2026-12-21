@@ -16,6 +16,7 @@ import { MatchManager } from './game/MatchManager.js';
 import { predictPlayerHit, StablePrediction } from './game/ShotAssist.js';
 import { ShotMarker } from './scene/ShotMarker.js';
 import { SHOT, REMATE_CHARGE, KILL } from './game/ShotPlanner.js';
+import { TouchControls } from './input/TouchControls.js';
 import { OnlineLobby } from './net/OnlineLobby.js';
 import { OnlineView } from './net/OnlineView.js';
 
@@ -48,7 +49,9 @@ camera.position.set(CAMERA_POS.x, CAMERA_POS.y, CAMERA_POS.z);
 camera.lookAt(CAMERA_TARGET.x, CAMERA_TARGET.y, CAMERA_TARGET.z);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+// En móviles (pantalla táctil sin ratón) se limita la resolución para que vaya fluido.
+const MAX_PIXEL_RATIO = matchMedia('(pointer: coarse)').matches ? 1.5 : 2;
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -169,6 +172,8 @@ let serveFx = false;
 const hudCache = {};
 
 function setHud(key, value) {
+  // En el móvil no hay clic ni espacio: el saque se hace tocando GOLPE.
+  if (touch.active && typeof value === 'string') value = value.replace('(Clic o Espacio)', '(toca GOLPE)');
   if (hudCache[key] === value) return;
   hudCache[key] = value;
   hud[key].textContent = value;
@@ -259,8 +264,8 @@ function readMovement() {
     input.moveX += m[0];
     input.moveZ += m[1];
   }
-  input.moveX = clamp(input.moveX, -1, 1);
-  input.moveZ = clamp(input.moveZ, -1, 1);
+  input.moveX = clamp(input.moveX + touch.moveX, -1, 1);
+  input.moveZ = clamp(input.moveZ + touch.moveZ, -1, 1);
 }
 
 window.addEventListener('keydown', (e) => {
@@ -284,6 +289,7 @@ window.addEventListener('keyup', (e) => keys.delete(e.code));
 // Al cambiar de pestaña o de ventana el partido se pausa solo.
 function autoPause() {
   keys.clear();
+  touch.reset();
   input.isCharging = false;
   player.charge = 0;
   if (appState === 'playing') setAppState('paused');
@@ -298,8 +304,8 @@ const pointer = new THREE.Vector2();
 const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const hitPoint = new THREE.Vector3();
 
-renderer.domElement.addEventListener('mousemove', (e) => {
-  if (orbitMode) return;
+renderer.domElement.addEventListener('pointermove', (e) => {
+  if (orbitMode || e.pointerType === 'touch') return;
   pointer.set((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
   raycaster.setFromCamera(pointer, camera);
   if (!raycaster.ray.intersectPlane(groundPlane, hitPoint)) return;
@@ -328,6 +334,33 @@ window.addEventListener('mouseup', (e) => {
   input.releaseHit = true;
 });
 renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// Móvil: GOLPE/GLOBO hacen lo mismo que el clic izquierdo/derecho (mantener = cargar, soltar = golpear).
+// La derecha, el revés, la bandeja y el remate salen solos según la bola, como con el ratón.
+const touch = new TouchControls({
+  onHitDown(type) {
+    if (appState !== 'playing' || input.isCharging) return;
+    if (tryPlayerServe()) return;
+    input.hitType = type;
+    input.isCharging = true;
+    chargeButton = -1;
+  },
+  onHitUp(fire) {
+    if (!input.isCharging || chargeButton !== -1) return;
+    input.isCharging = false;
+    input.releaseHit = fire;
+    if (!fire) player.charge = 0;
+  },
+  onPause: () => togglePause(),
+  onFirstTouch() {
+    if (appState === 'playing') touch.enterFullscreen();
+  },
+});
+// En vertical no se puede jugar bien: se pausa y se pide girar el móvil.
+function checkOrientation() {
+  if (touch.portrait && appState === 'playing') togglePause();
+}
+window.addEventListener('resize', checkOrientation);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(CAMERA_TARGET.x, CAMERA_TARGET.y, CAMERA_TARGET.z);
@@ -382,8 +415,11 @@ function setAppState(next) {
   for (const [name, el] of Object.entries(screens)) el.hidden = name !== next;
   document.getElementById('hud').classList.toggle('in-menu', next === 'menu' || next === 'online');
   document.getElementById('hud').classList.toggle('in-over', next === 'over');
+  document.getElementById('hud').classList.toggle('playing', next === 'playing');
   updateHelp();
   keys.clear();
+  touch.reset();
+  if (next === 'playing') touch.enterFullscreen();
   input.isCharging = false;
   input.releaseHit = false;
   player.charge = 0;
@@ -610,6 +646,7 @@ function onlineFrame(dt, now) {
   const active = appState === 'playing';
   if (active) readMovement();
   else input.moveX = input.moveZ = 0;
+  touch.updateAim(aim, player.pos, dt);
   input.aimX = aim.x;
   input.aimZ = aim.z;
   const serving = v.serving || !v.hasSnapshot;
@@ -634,6 +671,7 @@ function onlineFrame(dt, now) {
 
   for (const e of v.takeEvents()) {
     const who = e.rel === 'me' ? 'Tú' : seatName(e.seat);
+    if (e.rel === 'me') touch.buzz();
     announceShot(who, e.shot, e.rel === 'me' ? e.miss : null);
     impacts.hit(v.ballDisplay, speedOf(v.ball.vel), e.shot);
   }
@@ -730,6 +768,7 @@ function loop(now) {
   }
 
   readMovement();
+  touch.updateAim(aim, player.pos, dt);
   input.aimX = aim.x;
   input.aimZ = aim.z;
   const serving = match.isServing;
@@ -745,7 +784,10 @@ function loop(now) {
   const partnerHit = !!partner && !serving && !blockPlayerTeam && !playerHit && partner.update(dt, ball, midpoint(ai.pos, ai2.pos));
   const aiHit = !serving && !blockAiTeam && ai.update(dt, ball, rivalsPos);
   const ai2Hit = !!ai2 && !serving && !blockAiTeam && !aiHit && ai2.update(dt, ball, rivalsPos);
-  if (playerHit) announceShot('Jugador', player.lastShot, player.lastMiss);
+  if (playerHit) {
+    announceShot('Jugador', player.lastShot, player.lastMiss);
+    touch.buzz();
+  }
   if (partnerHit) announceShot('Compañero', partner.lastShot);
   if (aiHit) announceShot('IA', ai.lastShot);
   if (ai2Hit) announceShot('IA', ai2.lastShot);
