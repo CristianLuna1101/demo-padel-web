@@ -90,20 +90,35 @@ export class OnlineMatch {
     return !this.members[seat]?.human;
   }
 
-  // Una persona se va en mitad del partido: un bot ocupa su sitio en la misma posición.
+  // Alguien se va o vuelve en mitad del partido: un bot ocupa su sitio, o lo recupera, en la misma posición.
   replaceWithBot(seat) {
+    if (!this.isBot(seat)) this.#replace(seat, makeBot(seat, this.level, this.doubles));
+  }
+
+  replaceWithHuman(seat) {
+    if (this.isBot(seat)) this.#replace(seat, makeHuman(seat));
+  }
+
+  #replace(seat, member) {
     const old = this.members[seat];
-    if (!old || !old.human) return;
-    const bot = makeBot(seat, this.level, this.doubles);
-    Object.assign(bot.pos, { x: old.pos.x, z: old.pos.z });
-    this.members[seat] = bot;
+    Object.assign(member.pos, { x: old.pos.x, z: old.pos.z });
+    this.members[seat] = member;
     this.#resetSeat(seat);
     this.#buildTeams();
     for (const c of this.coordinators) c.newPoint();
-    if (this.match.isServing && this.match.serverOf(this.teams) === bot) {
-      this.match.humanServes = false;
+    if (this.match.isServing && this.match.serverOf(this.teams) === member) {
+      this.match.humanServes = !!member.human;
       this.match.stateTimer = 0;
     }
+  }
+
+  // Conexión nueva de la misma persona: sus controles empiezan a contar de cero.
+  resetInput(seat) {
+    this.#resetSeat(seat);
+  }
+
+  replayPoint() {
+    return this.match.replayPoint(this.ball, this.teams);
   }
 
   // Mensaje de controles de una persona, en su propio sistema (siempre se ve en Z > 0).

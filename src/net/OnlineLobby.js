@@ -17,6 +17,12 @@ const FILL_MAX = 0.95;
 const CODE_RE = /^[A-Z]{4}$/;
 const NAME_KEY = 'padel.nombre';
 const NAME_MAX = 16;
+const SEAT_KEY = 'padel.sala';
+// Al abrir el juego solo se vuelve a una partida reciente.
+const SEAT_MAX_AGE = 10 * 60 * 1000;
+// Intentos de volver tras un corte (2 minutos o más: es lo que el servidor guarda el sitio) y al abrir el juego.
+const BACK_TRIES = { page: 80, load: 4 };
+const BACK_EVERY = 1500;
 
 function storedName() {
   try {
@@ -26,7 +32,29 @@ function storedName() {
   }
 }
 
+// Tu sitio en la sala (código y clave) se guarda por si se recarga la página o el móvil cierra el juego.
+// El de esta pestaña manda sobre el último que se usó en el navegador.
+const SEAT_STORES = ['sessionStorage', 'localStorage'];
+function savedSeat() {
+  for (const store of SEAT_STORES) {
+    try {
+      const s = JSON.parse(window[store].getItem(SEAT_KEY));
+      if (s && Date.now() - s.at < SEAT_MAX_AGE) return s;
+    } catch {}
+  }
+  return null;
+}
+function saveSeat(seat) {
+  for (const store of SEAT_STORES) {
+    try {
+      if (seat) window[store].setItem(SEAT_KEY, JSON.stringify(seat));
+      else window[store].removeItem(SEAT_KEY);
+    } catch {}
+  }
+}
+
 const $ = (id) => document.getElementById(id);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export class OnlineLobby {
   constructor({ onShow, onStart, onExit, getGolden, getLevel }) {
@@ -38,9 +66,12 @@ export class OnlineLobby {
     this.net = null;
     this.seat = null;
     this.code = null;
+    this.key = null;
     this.room = null;
     this.retry = null;
     this.inMatch = false;
+    // Volviendo a tu sitio: 'page' tras un corte, 'load' al abrir el juego.
+    this.returning = null;
     this.screen = $('online');
     for (const b of this.screen.querySelectorAll('[data-online]')) b.addEventListener('click', () => this.#action(b.dataset.online));
     const input = $('join-code');
@@ -98,7 +129,8 @@ export class OnlineLobby {
     code = code.toUpperCase().trim();
     if (!CODE_RE.test(code)) return this.#status('lobby-status', 'El código tiene 4 letras');
     this.#status('lobby-status', 'Entrando en la sala…');
-    this.net?.send({ t: 'join', code, name: this.name.trim() });
+    const seat = savedSeat();
+    this.net?.send({ t: 'join', code, name: this.name.trim(), key: seat?.code === code ? seat.key : null });
   }
 
   #status(id, text) {
@@ -167,6 +199,67 @@ export class OnlineLobby {
     }
   }
 
+  // Al abrir el juego: si hace poco estabas en una sala (recarga, el móvil cerró el juego...), se vuelve a ella.
+  resume() {
+    const seat = savedSeat();
+    if (!seat) return false;
+    const net = new NetClient([seat.url]);
+    this.net = net;
+    this.code = seat.code;
+    this.key = seat.key;
+    this.inMatch = seat.playing;
+    this.#bind(net);
+    this.#comeBack(net, 'load');
+    return true;
+  }
+
+  // Se ha cortado la conexión: el servidor guarda el sitio y se intenta recuperar con la clave.
+  async #comeBack(net, how = 'page') {
+    const again = !!this.returning;
+    this.returning = how;
+    this.retry = () => this.#comeBack(net);
+    $('back-title').textContent = this.inMatch ? 'Volviendo a la partida…' : 'Volviendo a la sala…';
+    $('back-text').textContent = how === 'page' ? 'Se ha cortado la conexión. Tu sitio está guardado.' : '';
+    this.#step('back');
+    for (let i = 0; i < BACK_TRIES[how] && this.net === net; i++) {
+      if (i || again) await sleep(BACK_EVERY);
+      try {
+        await net.connect();
+        return net.send({ t: 'join', code: this.code, key: this.key, name: this.name.trim(), back: true, same: how === 'page' });
+      } catch {
+        // Sin conexión todavía.
+      }
+    }
+    if (this.net !== net) return;
+    if (how === 'load') return this.exit();
+    this.#message('Conexión perdida', 'No se ha podido volver. Comprueba tu conexión a internet y vuelve a intentarlo.', true);
+  }
+
+  // La sala ya no existe o el sitio se ha perdido. Si solo se acababa de abrir el juego, al menú.
+  #cannotReturn() {
+    if (this.returning === 'load') return this.exit();
+    const what = this.inMatch ? 'partida' : 'sala';
+    this.#leftRoom();
+    this.#message('No se puede volver', `La ${what} ya no está abierta.`, true, 'Otra sala');
+  }
+
+  #leftRoom() {
+    saveSeat(null);
+    this.code = null;
+    this.key = null;
+    this.room = null;
+    this.inMatch = false;
+    this.returning = null;
+    this.retry = () => {
+      this.#step('lobby');
+      this.#status('lobby-status', '');
+    };
+  }
+
+  #save() {
+    if (this.code && !this.returning) saveSeat({ code: this.code, key: this.key, url: this.net.baseUrl, playing: this.inMatch, at: Date.now() });
+  }
+
   #redirect(joinCode) {
     const url = new URL(blockedFallbackUrl());
     url.searchParams.set('online', '1');
@@ -185,25 +278,26 @@ export class OnlineLobby {
 
   #bind(net) {
     net.on('lobby', (m) => this.#renderRoom(m));
+    net.on('pong', () => this.#save());
+    net.on('info', (m) => this.#status('waiting-status', m.msg));
     net.on('error', (m) => {
+      if (this.returning) return this.#cannotReturn();
       this.#status('lobby-status', m.msg);
       if (this.room) this.#status('waiting-status', m.msg);
     });
     net.on('start', (m) => {
       this.inMatch = true;
       this.seat = m.you;
+      this.#save();
       this.onStart(m.you, net, m);
     });
     net.on('left', (m) => {
-      this.inMatch = false;
-      this.room = null;
-      this.retry = () => this.#step('lobby');
-      this.#message('Partida terminada', m.msg ?? 'Tu rival ha abandonado la partida.', true, 'Otra sala');
+      this.#leftRoom();
+      this.#message(m.title ?? 'Partida terminada', m.msg, true, 'Otra sala');
     });
     net.on('close', () => {
       if (this.net !== net) return;
-      this.inMatch = false;
-      this.room = null;
+      if (this.code) return this.#comeBack(net, this.returning ?? 'page');
       this.retry = () => this.open();
       this.#message('Conexión perdida', 'Se ha cortado la conexión con el servidor.', true);
     });
@@ -213,8 +307,11 @@ export class OnlineLobby {
   #renderRoom(m) {
     this.room = m;
     this.code = m.code;
+    this.key = m.key;
     this.seat = m.you;
+    this.returning = null;
     if (m.playing) return;
+    this.#save();
     $('room-code').textContent = m.code;
     $('room-title').textContent = m.host ? 'Sala creada' : 'Estás en la sala';
     for (const b of this.screen.querySelectorAll('[data-online^="mode-"]')) {
@@ -233,8 +330,9 @@ export class OnlineLobby {
         if (!(seat in m.seats)) continue;
         const li = document.createElement('li');
         const name = m.seats[seat];
-        li.textContent = name ? `${name}${seat === m.you ? ' (tú)' : ''}` : m.bots ? 'Bot' : 'Libre';
-        li.className = name ? (seat === m.you ? 'you' : '') : 'empty';
+        const off = m.off?.includes(seat);
+        li.textContent = name ? `${name}${seat === m.you ? ' (tú)' : off ? ' (sin conexión)' : ''}` : m.bots ? 'Bot' : 'Libre';
+        li.className = !name || off ? 'empty' : seat === m.you ? 'you' : '';
         list.appendChild(li);
       }
     }
@@ -257,12 +355,15 @@ export class OnlineLobby {
   }
 
   close() {
+    if (this.code) saveSeat(null);
     this.net?.close();
     this.net = null;
     this.seat = null;
     this.code = null;
+    this.key = null;
     this.room = null;
     this.inMatch = false;
+    this.returning = null;
   }
 
   exit() {

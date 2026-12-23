@@ -12,7 +12,7 @@ import { Player, SWING_TIME } from './entities/Player.js';
 import { AIController, DIFFICULTY, DIFFICULTY_KEYS } from './entities/AIController.js';
 import { MirroredAI } from './entities/MirroredAI.js';
 import { TeamCoordinator } from './game/TeamCoordinator.js';
-import { MatchManager } from './game/MatchManager.js';
+import { MatchManager, SERVE_LIMIT } from './game/MatchManager.js';
 import { predictPlayerHit, StablePrediction } from './game/ShotAssist.js';
 import { ShotMarker } from './scene/ShotMarker.js';
 import { REMATE_CHARGE, KILL } from './game/ShotPlanner.js';
@@ -170,6 +170,7 @@ const hud = {
   shot: document.getElementById('shot'),
   charge: document.getElementById('charge'),
   chargeFill: document.getElementById('charge-fill'),
+  waitTime: document.getElementById('wait-time'),
 };
 document.getElementById('charge-remate').style.left = `${REMATE_CHARGE * 100}%`;
 document.getElementById('charge-kill').style.left = `${KILL.CHARGE * 100}%`;
@@ -277,7 +278,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Escape' || e.code === 'KeyP') return togglePause();
   if (e.code === 'Enter' && appState === 'menu') return startMatch();
   if (e.code === 'F1') return toggleHelp();
-  if (e.code === 'KeyM') return showNotice(impacts.toggleMute() ? 'Sonido: sí' : 'Sonido: no');
+  if (e.code === 'KeyM') return showNotice(toggleSound());
   const level = DIFFICULTY_KEYS[DIGIT_KEYS.indexOf(e.code) % 3];
   if (level) setDifficulty(level);
   if (appState !== 'playing') return;
@@ -404,6 +405,7 @@ const screens = {
   menu: document.getElementById('menu'),
   online: document.getElementById('online'),
   paused: document.getElementById('pause'),
+  waiting: document.getElementById('wait'),
   over: document.getElementById('over'),
 };
 const options = { level: 'medium', goldenPoint: true, doubles: false };
@@ -489,6 +491,14 @@ function togglePause() {
   else if (appState === 'paused') setAppState('playing');
 }
 
+const soundBtn = document.getElementById('sound-btn');
+const soundLabel = () => (impacts.soundOn ? 'Sonido: sí' : 'Sonido: no');
+function toggleSound() {
+  impacts.toggleMute();
+  return (soundBtn.textContent = soundLabel());
+}
+soundBtn.textContent = soundLabel();
+
 function showMatchOver() {
   const won = match.score.winner === 'player';
   document.getElementById('over-title').textContent = won ? '¡Has ganado!' : 'Gana la IA';
@@ -547,6 +557,7 @@ const ACTIONS = {
     setAppState('menu');
   },
   online: () => lobby.open(),
+  sound: toggleSound,
   fullscreen: toggleFullscreen,
   iosTipClose: closeIosTip,
 };
@@ -598,27 +609,45 @@ function beginOnlineMatch(seat, net, msg) {
   online = { seat, net, view: new OnlineView(seat, msg.seats), seq: 0, rematchSent: false, doubles: msg.mode === '2v2' };
   net.on('s', (snap) => online?.net === net && online.view.onSnapshot(snap, performance.now(), net.rtt, player));
   net.on('rematch', (m) => setStatus('over-status', m.total > 2 ? `Revancha: ${m.ready} de ${m.total} listos` : `${m.by ?? 'Tu rival'} quiere la revancha`));
+  // Alguien se ha ido (juega un bot en su sitio) o ha vuelto.
   net.on('notice', (m) => {
-    const info = online?.view.info[m.seat];
-    if (info && !info.bot) {
-      info.bot = true;
-      info.name = `${info.name} (bot)`;
-      if (nameTags[m.seat]) nameTags[m.seat].textContent = info.name;
-    }
-    shotLabel = m.msg;
-    shotLabelTimer = NOTICE_TIME;
+    const info = online?.view.info;
+    if (!info?.[m.seat]) return;
+    Object.assign(info[m.seat], { name: m.name, bot: m.bot });
+    setOnlineLook(seat, info);
+    showNotice(m.msg);
     setStatus('over-status', m.msg);
+  });
+  net.on('wait', (m) => online && showWait(m));
+  net.on('resume', (m) => {
+    if (!online) return;
+    if (appState === 'waiting' || appState === 'paused') setAppState('playing');
+    checkOrientation();
+    showNotice(m.msg);
   });
   setOnlineLook(seat, msg.seats);
   prediction = NO_PREDICTION;
   shotLabelTimer = 0;
-  helpTimer = HELP_TIME;
+  helpTimer = msg.back ? 0 : HELP_TIME;
   document.getElementById('rematch').textContent = 'Revancha';
   setStatus('over-status', '');
   setAppState('playing');
 }
 
 const NOTICE_TIME = 3.5;
+const SERVE_WARN = 10;
+
+// En 1 contra 1 la partida se para mientras el rival no está. Al volver, o al acabarse el tiempo, avisa el servidor.
+function showWait(m) {
+  online.waitEnd = performance.now() + m.left * 1000;
+  document.getElementById('wait-title').textContent = `Esperando a ${m.name}`;
+  if (appState !== 'waiting') setAppState('waiting');
+}
+
+function waitClock(now) {
+  const s = Math.max(0, Math.ceil((online.waitEnd - now) / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
 
 function setStatus(id, text) {
   document.getElementById(id).textContent = text;
@@ -649,7 +678,11 @@ function seatName(seat) {
 }
 
 function onlineBanner(m) {
-  if (m.st === 'SERVE_WAIT') return m.tag + (m.srvRel === 'me' ? 'Tu saque (Clic o Espacio)' : m.srvSeat ? `Saca ${seatName(m.srvSeat)}` : '');
+  if (m.st === 'SERVE_WAIT') {
+    const left = Math.ceil(SERVE_LIMIT - m.tm);
+    const who = m.srvRel === 'me' ? 'Tu saque (Clic o Espacio)' : m.srvSeat ? `Saca ${seatName(m.srvSeat)}` : '';
+    return m.tag + who + (left <= SERVE_WARN ? ` · ${left} s` : '');
+  }
   if (m.st === 'SERVE_BOUNCE') return m.srvRel === 'me' && m.rdy ? '¡Golpea! (Clic o Espacio)' : '';
   return m.ban;
 }
@@ -730,6 +763,7 @@ function onlineFrame(dt, now) {
   }
 
   const m = v.match;
+  if (appState === 'waiting') setHud('waitTime', waitClock(now));
   if (m) {
     updateOnlineHud(m);
     const sign = m.ends ? -1 : 1;
@@ -758,7 +792,7 @@ function onlineFrame(dt, now) {
 
 const joinParam = new URLSearchParams(location.search).get('sala');
 if (joinParam) lobby.open(joinParam.toUpperCase().slice(0, 4));
-else if (new URLSearchParams(location.search).has('online')) lobby.open();
+else if (!lobby.resume() && new URLSearchParams(location.search).has('online')) lobby.open();
 
 function applyEnds() {
   const sign = match.endsSwapped ? -1 : 1;

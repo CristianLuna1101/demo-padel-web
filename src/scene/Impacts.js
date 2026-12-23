@@ -32,6 +32,10 @@ export class Impacts {
     this.sounds.unlock();
   }
 
+  get soundOn() {
+    return !this.sounds.muted;
+  }
+
   toggleMute() {
     return this.sounds.toggleMute();
   }

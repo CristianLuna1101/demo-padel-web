@@ -6,6 +6,9 @@ const HEALTH_TIMEOUT = 8000;
 const RETRY_DELAY = 1500;
 export const WAKE_LIMIT = 150;
 const PING_EVERY = 1000;
+const CONNECT_TIMEOUT = 8000;
+// Sin noticias del servidor en este tiempo (contesta a un ping por segundo) la conexión se da por perdida.
+const SILENCE_LIMIT = 6000;
 // Un bloqueador corta las peticiones al momento (y el WebSocket tampoco abre): entonces se abre el juego
 // desde el propio servidor. Si en realidad era Render arrancando, allí también acaba cargando.
 const BLOCKED_FAST_MS = 300;
@@ -59,6 +62,8 @@ export class NetClient {
     this.rtt = 0.1;
     this.rttSamples = 0;
     this.pingTimer = null;
+    this.pingAt = 0;
+    this.heardAt = 0;
     this.cancelled = false;
     this.connected = false;
   }
@@ -110,28 +115,56 @@ export class NetClient {
     throw new Error('cancelled');
   }
 
+  // Se puede llamar otra vez después de perder la conexión: los manejadores de on() siguen valiendo.
   connect() {
-    const url = wsUrl(this.baseUrl);
     return new Promise((resolve, reject) => {
-      const ws = new WebSocket(url);
+      if (this.cancelled) return reject(new Error('cancelled'));
+      const ws = new WebSocket(wsUrl(this.baseUrl));
       this.ws = ws;
+      const fail = () => {
+        clearTimeout(timeout);
+        reject(new Error('ws'));
+        this.#lost(ws);
+      };
+      const timeout = setTimeout(fail, CONNECT_TIMEOUT);
       ws.onopen = () => {
+        clearTimeout(timeout);
         this.connected = true;
-        this.pingTimer = setInterval(() => this.send({ t: 'ping', c: performance.now() }), PING_EVERY);
+        this.rttSamples = 0;
+        this.pingAt = this.heardAt = performance.now();
+        this.pingTimer = setInterval(() => this.#ping(ws), PING_EVERY);
         this.send({ t: 'ping', c: performance.now() });
         resolve();
       };
-      ws.onerror = () => reject(new Error('ws'));
-      ws.onclose = () => {
-        clearInterval(this.pingTimer);
-        if (this.ws === ws && this.connected) this.handlers.close?.();
-      };
+      ws.onerror = ws.onclose = fail;
       ws.onmessage = (e) => {
+        if (this.ws !== ws) return;
+        this.heardAt = performance.now();
         const msg = JSON.parse(e.data);
         if (msg.t === 'pong') this.#pong(msg);
         this.handlers[msg.t]?.(msg);
       };
     });
+  }
+
+  // Si la página ha estado dormida (móvil bloqueado) el servidor vuelve a tener el margen entero para contestar.
+  #ping(ws) {
+    const now = performance.now();
+    if (now - this.pingAt > SILENCE_LIMIT / 2) this.heardAt = now;
+    this.pingAt = now;
+    if (now - this.heardAt > SILENCE_LIMIT) return this.#lost(ws);
+    this.send({ t: 'ping', c: now });
+  }
+
+  // No se espera a que el navegador cierre la conexión: sin cobertura puede tardar minutos.
+  #lost(ws) {
+    if (this.ws !== ws) return;
+    clearInterval(this.pingTimer);
+    this.ws = null;
+    ws.close();
+    const wasConnected = this.connected;
+    this.connected = false;
+    if (wasConnected) this.handlers.close?.();
   }
 
   #pong(msg) {

@@ -19,6 +19,8 @@ const SERVE_LINE_Z = 6.95;
 const SERVE_BOX_X = 4.6;
 const SWING_TIME = 0.25;
 const AI_SERVE_DELAY = 1.0;
+// Online, segundos para sacar (los 20 del reglamento). Al acabarse, el saque sale solo.
+export const SERVE_LIMIT = 20;
 const POINT_OVER_TIME = 1.5;
 const CHANGE_ENDS_TIME = 1.5;
 const NET_CLEARANCE = 0.95 + PHYSICS.BALL_RADIUS;
@@ -162,6 +164,14 @@ export class MatchManager {
     this.onNewPoint?.();
   }
 
+  // Se anula el punto y se vuelve a sacar (a alguien se le ha cortado la conexión). Devuelve si ya se estaba jugando.
+  replayPoint(ball, teams) {
+    if (this.state === 'POINT_OVER' || this.state === 'MATCH_OVER') return false;
+    const started = this.state !== 'SERVE_WAIT';
+    this.prepareServe(ball, teams);
+    return started;
+  }
+
   // Clic durante la caída de la bola: se guarda y se golpea en cuanto se pueda.
   queueServe(aim) {
     if (this.state === 'SERVE_BOUNCE' && !this.hitReady) this.queuedAim = aim;
@@ -219,7 +229,8 @@ export class MatchManager {
     this.stateTimer += dt;
 
     if (this.state === 'SERVE_WAIT') {
-      if (!this.humanServes && this.stateTimer >= AI_SERVE_DELAY) this.startServe(ball);
+      const limit = !this.humanServes ? AI_SERVE_DELAY : this.online ? SERVE_LIMIT : Infinity;
+      if (this.stateTimer >= limit) this.startServe(ball);
       return;
     }
 

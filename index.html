@@ -70,19 +70,20 @@
     .ios-tip svg { vertical-align: -3px; color: #6ea0ff; }
     .ios-tip .panel button.primary { display: block; margin: 14px auto 0; }
     .panel button.online { margin-top: 10px; padding: 9px 26px; font-weight: 700; background: #2563eb; border-color: #6ea0ff; }
-    .online-panel { width: 380px; }
+    #online { overflow-y: auto; align-items: flex-start; }
+    .online-panel { width: 380px; margin: auto; }
     .online-panel section[hidden] { display: none; }
-    .online-panel input { font: inherit; font-size: 22px; width: 5ch; padding: 6px 10px; text-align: center; letter-spacing: 0.2em; text-transform: uppercase; color: #fff; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 8px; }
+    .online-panel input { font: inherit; font-size: 22px; width: 7ch; padding: 6px 10px; text-align: center; letter-spacing: 0.2em; text-transform: uppercase; color: #fff; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 8px; }
     .panel .status { min-height: 1.3em; color: #ffd166; }
     .online-panel .back { margin-top: 18px; }
     .room-mode { margin-top: 14px; }
     .teams { display: flex; gap: 12px; margin: 12px 0 8px; }
-    .team { flex: 1; padding: 6px 10px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.05); }
+    .team { flex: 1; min-width: 0; padding: 6px 10px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.05); }
     .team h2 { margin: 2px 0 6px; }
     .team.red h2 { color: #ff6b75; opacity: 1; }
     .team.blue h2 { color: #6ea0ff; opacity: 1; }
     .team ul { list-style: none; margin: 0; padding: 0; text-align: left; font-size: 14px; }
-    .team li { padding: 3px 0; }
+    .team li { padding: 3px 0; overflow-wrap: anywhere; }
     .team li.you { font-weight: 700; }
     .team li.empty { opacity: 0.45; font-style: italic; }
     .panel button:disabled { opacity: 0.45; cursor: default; }
@@ -93,6 +94,7 @@
     .name-tag.red { color: #ff8a92; }
     .name-tag.blue { color: #7fb0ff; }
     .room-code { margin: 10px 0 14px; font-size: 54px; font-weight: 800; letter-spacing: 0.18em; color: #ffd166; font-variant-numeric: tabular-nums; }
+    .wait-time { margin-top: 10px; font-size: 34px; font-weight: 700; color: #ffd166; font-variant-numeric: tabular-nums; }
     .loader { display: flex; justify-content: center; margin: 14px 0 10px; }
     .loader-court { position: relative; width: 220px; height: 86px; border-bottom: 3px solid #1f5fa8; overflow: hidden; }
     .loader-net { position: absolute; left: 50%; bottom: 0; width: 3px; height: 22px; margin-left: -1px; background: #ddd; }
@@ -153,8 +155,27 @@
       .panel button.primary { margin-top: 10px; padding: 9px 30px; }
       .panel button.online { margin-top: 6px; }
       .panel .stack { margin-top: 10px; gap: 6px; }
-      .room-code { font-size: 38px; margin: 4px 0 8px; }
+      .menu-go { display: flex; gap: 10px; align-items: center; justify-content: center; margin-top: 10px; }
+      .menu-go button.primary, .menu-go button.online { margin-top: 0; }
+      .panel .hint { margin-top: 8px; }
+      .teams { margin: 6px 0; }
+      .online-panel .back { margin-top: 8px; }
       .online-panel .loader { margin: 6px 0; }
+    }
+    /* La sala en pantallas bajas: más compacta y, si hay ancho, en dos columnas (el código a la izquierda;
+       los equipos y Empezar a la derecha) para que se vea entera. */
+    @media (max-height: 640px) {
+      .online-panel { padding: 12px 22px; }
+      .room-code { font-size: 38px; margin: 4px 0 8px; }
+    }
+    @media (max-height: 640px) and (min-width: 560px) {
+      .online-panel { width: auto; }
+      .online-panel section { width: 380px; }
+      .online-panel section[data-step="waiting"] { width: min(700px, 84vw); }
+      .room { display: flex; gap: 22px; align-items: center; }
+      .room > div { flex: 1; min-width: 0; }
+      .room > div:last-child { flex: 1.25; }
+      .room-mode { margin-top: 0; }
     }
   </style>
   <link rel="preload" href="assets/modelos/jugador.glb" as="fetch" type="model/gltf-binary" crossorigin>
@@ -209,8 +230,10 @@
         <div class="row">
           <button data-golden="on">Sí</button><button data-golden="off">No (ventaja)</button>
         </div>
-        <button class="primary" data-action="start">Empezar</button>
-        <div><button class="online" data-action="online">Jugar online</button></div>
+        <div class="menu-go">
+          <button class="primary" data-action="start">Empezar</button>
+          <div><button class="online" data-action="online">Jugar online</button></div>
+        </div>
         <div class="hint keys">Enter: empezar · 1/2/3: dificultad</div>
       </div>
     </div>
@@ -251,21 +274,33 @@
           <button class="back" data-online="cancel">Volver al menú</button>
         </section>
         <section data-step="waiting" hidden>
-          <h1 id="room-title">Sala creada</h1>
-          <p>Pasa este código o el enlace a tus amigos</p>
-          <div class="room-code" id="room-code"></div>
-          <button data-online="copy">Copiar enlace de la sala</button>
-          <label class="name-field">Tu nombre <input class="player-name" maxlength="16" placeholder="Jugador" autocomplete="nickname" spellcheck="false"></label>
-          <div class="row room-mode"><button data-online="mode-1v1">1 contra 1</button><button data-online="mode-2v2">2 contra 2</button></div>
-          <div class="teams">
-            <div class="team red"><h2>Rojo</h2><ul id="team-p"></ul></div>
-            <div class="team blue"><h2>Azul</h2><ul id="team-a"></ul></div>
+          <div class="room">
+            <div>
+              <h1 id="room-title">Sala creada</h1>
+              <p>Pasa este código o el enlace a tus amigos</p>
+              <div class="room-code" id="room-code"></div>
+              <button data-online="copy">Copiar enlace de la sala</button>
+              <label class="name-field">Tu nombre <input class="player-name" maxlength="16" placeholder="Jugador" autocomplete="nickname" spellcheck="false"></label>
+            </div>
+            <div>
+              <div class="row room-mode"><button data-online="mode-1v1">1 contra 1</button><button data-online="mode-2v2">2 contra 2</button></div>
+              <div class="teams">
+                <div class="team red"><h2>Rojo</h2><ul id="team-p"></ul></div>
+                <div class="team blue"><h2>Azul</h2><ul id="team-a"></ul></div>
+              </div>
+              <div class="row"><button data-online="switch">Cambiar de equipo</button><button data-online="bots">Completar con bots: No</button></div>
+              <p class="status" id="waiting-status"></p>
+              <button class="primary" data-online="start">Empezar</button>
+              <p class="hint" id="room-host-wait">El anfitrión empezará la partida</p>
+              <button class="back" data-online="cancel">Salir de la sala</button>
+            </div>
           </div>
-          <div class="row"><button data-online="switch">Cambiar de equipo</button><button data-online="bots">Completar con bots: No</button></div>
-          <p class="status" id="waiting-status"></p>
-          <button class="primary" data-online="start">Empezar</button>
-          <p class="hint" id="room-host-wait">El anfitrión empezará la partida</p>
-          <button class="back" data-online="cancel">Salir de la sala</button>
+        </section>
+        <section data-step="back" hidden>
+          <h1 id="back-title"></h1>
+          <div class="loader"><div class="loader-court"><div class="loader-net"></div><div class="loader-shadow"></div><div class="loader-ball"></div></div></div>
+          <p id="back-text"></p>
+          <button class="back" data-online="cancel">Salir</button>
         </section>
         <section data-step="message" hidden>
           <h1 id="online-msg-title"></h1>
@@ -283,10 +318,22 @@
         <p id="pause-online" hidden>La partida online sigue en marcha</p>
         <div class="stack">
           <button class="selected" data-action="resume">Reanudar</button>
+          <button data-action="sound" id="sound-btn"></button>
           <button data-action="restart" id="pause-restart">Reiniciar partido</button>
           <button data-action="menu">Salir al menú</button>
         </div>
         <div class="hint keys">Esc / P: reanudar</div>
+      </div>
+    </div>
+    <div class="screen" id="wait" hidden>
+      <div class="panel">
+        <h1 id="wait-title"></h1>
+        <p>Ha perdido la conexión o ha salido un momento.</p>
+        <div class="wait-time" id="wait-time"></div>
+        <p>Si no vuelve a tiempo, la partida termina.</p>
+        <div class="stack">
+          <button data-action="menu">Salir al menú</button>
+        </div>
       </div>
     </div>
     <div class="screen" id="over" hidden>
