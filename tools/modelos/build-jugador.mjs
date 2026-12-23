@@ -1,11 +1,13 @@
 // Genera assets/modelos/jugador.glb: jugador con esqueleto, pala en la mano derecha y animaciones
 // (parado, carrera, golpes y gestos), comprimido con meshoptimizer. Uso: cd tools/modelos && npm i && npm run build
+// El cuerpo va en piezas sueltas (peinados, gorras, faldas...): el juego junta las del aspecto elegido y les da color
+// (src/scene/PlayerMesh.js, src/config/look.js).
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { dedup, prune, resample, quantize, reorder, meshopt } from '@gltf-transform/functions';
+import { compactPrimitive, dedup, prune, resample, quantize, reorder, meshopt } from '@gltf-transform/functions';
 import { MeshoptEncoder } from 'meshoptimizer';
 import { writeFile, mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -57,6 +59,7 @@ const BONES = Object.values(B);
 const IDX = Object.fromEntries(BONES.map((b, i) => [b.name, i]));
 
 // ---------- Geometría con pesos ----------
+const lerp = (a, b, t) => a + (b - a) * t;
 const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
@@ -93,52 +96,225 @@ function lathe(profile, segments = 14, zScale = 1) {
 }
 const at = (g, x, y, z = 0) => g.translate(x, y, z);
 
-const parts = { skin: [], shirt: [], trim: [], shorts: [], shoe: [], sole: [], cap: [], hair: [], dark: [] };
-const add = (mat, geo, wfn) => parts[mat].push(skin(geo, wfn));
+// Cada pieza es una malla con su nombre. Al jugar se ven unas u otras según el aspecto.
+const parts = {};
+const add = (piece, geo, wfn) => (parts[piece] ??= []).push(skin(geo, wfn));
 
-// Tronco: cadera (pantalón) y camiseta. Abajo sigue a la pelvis, arriba al torso.
+// Tronco: cadera y camiseta. Abajo sigue a la pelvis, arriba al torso.
 const torsoW = (v) => blend('pelvis', 'torso', smooth(0.97, 1.1, v.y));
-add('shorts', lathe([[0.0, 0.8], [0.11, 0.805], [0.162, 0.845], [0.172, 0.89], [0.17, 0.95], [0.162, 1.01], [0.0, 1.02]], 18, 0.64), torsoW);
-add(
-  'shirt',
-  lathe([[0.0, 0.93], [0.168, 0.935], [0.164, 1.0], [0.155, 1.08], [0.165, 1.18], [0.19, 1.3], [0.205, 1.38], [0.19, 1.44], [0.13, 1.49], [0.07, 1.51], [0.0, 1.515]], 18, 0.62),
-  torsoW
-);
-add('trim', lathe([[0.062, 1.49], [0.068, 1.505], [0.062, 1.52]], 14, 0.9), rigid('torso'));
-add('skin', at(new THREE.CylinderGeometry(0.048, 0.055, 0.14, 12), 0, 1.56), (v) => blend('torso', 'head', smooth(1.53, 1.6, v.y)));
+const TORSO = [[0.168, 0.935], [0.164, 1.0], [0.155, 1.08], [0.165, 1.18], [0.19, 1.3], [0.206, 1.38], [0.197, 1.435], [0.168, 1.475], [0.12, 1.5], [0.07, 1.513]];
+add('cadera', lathe([[0.0, 0.8], [0.11, 0.805], [0.162, 0.845], [0.172, 0.89], [0.17, 0.95], [0.162, 1.01], [0.0, 1.02]], 18, 0.64), torsoW);
+add('camiseta', lathe([[0.0, 0.93], ...TORSO, [0.0, 1.517]], 18, 0.62), torsoW);
+add('franja', lathe([[0.1665, 1.172], [0.171, 1.18], [0.186, 1.26], [0.181, 1.267]], 18, 0.63), torsoW);
+add('blanco', lathe([[0.062, 1.49], [0.068, 1.505], [0.062, 1.52]], 14, 0.9), rigid('torso'));
+add('piel', at(new THREE.CylinderGeometry(0.048, 0.055, 0.14, 12), 0, 1.56), (v) => blend('torso', 'head', smooth(1.53, 1.6, v.y)));
 
-// Cabeza, gorra, pelo, orejas, nariz y ojos (mira hacia -Z).
+// ---------- Cabeza (mira hacia -Z) ----------
 const H = 1.68;
-add('skin', at(new THREE.SphereGeometry(0.118, 18, 14).scale(0.95, 1.1, 1.02), 0, H), rigid('head'));
-add('skin', at(new THREE.SphereGeometry(0.026, 8, 6).scale(0.5, 1, 0.8), -0.112, H - 0.01), rigid('head'));
-add('skin', at(new THREE.SphereGeometry(0.026, 8, 6).scale(0.5, 1, 0.8), 0.112, H - 0.01), rigid('head'));
-add('skin', at(new THREE.ConeGeometry(0.017, 0.045, 6).rotateX(-Math.PI / 2), 0, H - 0.02, -0.122), rigid('head'));
-add('dark', at(new THREE.SphereGeometry(0.012, 6, 5), -0.04, H + 0.015, -0.107), rigid('head'));
-add('dark', at(new THREE.SphereGeometry(0.012, 6, 5), 0.04, H + 0.015, -0.107), rigid('head'));
-add('hair', at(new THREE.SphereGeometry(0.124, 16, 10, -0.35, Math.PI + 0.7, Math.PI * 0.3, Math.PI * 0.42).scale(0.97, 1.08, 1.05), 0, H, 0.008), rigid('head'));
-add('cap', at(new THREE.SphereGeometry(0.126, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2.15).scale(0.97, 1.0, 1.05), 0, H + 0.03), rigid('head'));
-add('cap', at(new THREE.CylinderGeometry(0.1, 0.1, 0.012, 18, 1, false, Math.PI / 2, Math.PI).scale(1, 1, 1.25).rotateX(-0.15), 0, H + 0.045, -0.105), rigid('head'));
-add('trim', at(new THREE.SphereGeometry(0.016, 8, 6), 0, H + 0.155), rigid('head'));
+const SKULL = { x: 0.1121, y: 0.1298, z: 0.1204 };
+const head = rigid('head');
+add('piel', at(new THREE.SphereGeometry(0.118, 18, 14).scale(0.95, 1.1, 1.02), 0, H), head);
+for (const x of [-1, 1]) {
+  add('piel', at(new THREE.SphereGeometry(0.026, 8, 6).scale(0.5, 1, 0.8), x * 0.112, H - 0.01), head);
+  add('blanco', at(new THREE.SphereGeometry(0.0185, 10, 8).scale(1, 1.12, 0.42).rotateY(-x * 0.36), x * 0.0405, H + 0.018, -0.1105), head);
+  add('ojos', at(new THREE.SphereGeometry(0.0108, 8, 6).scale(1, 1.15, 0.5).rotateY(-x * 0.36), x * 0.0395, H + 0.017, -0.1185), head);
+  add('cejas', at(new THREE.CapsuleGeometry(0.0046, 0.027, 3, 6).rotateZ(Math.PI / 2 - x * 0.04).rotateY(-x * 0.4), x * 0.043, H + 0.0495, -0.1095), head);
+}
+add('piel', at(new THREE.SphereGeometry(0.0165, 8, 6).scale(0.85, 1.05, 1.2), 0, H - 0.014, -0.122), head);
+add('boca', at(new THREE.TorusGeometry(0.03, 0.0042, 5, 10, 1.7).rotateZ(-Math.PI / 2 - 0.85).scale(1, 0.8, 1).rotateX(-0.28), 0, H - 0.031, -0.1105), head);
 
-// Brazos: el codo dobla con mezcla suave de pesos; manga y hombro con la camiseta.
+// Capa sobre el cráneo: cubre desde la coronilla hasta el ángulo que diga `edge(vuelta)` (vuelta: 0 delante, 1 detrás),
+// con el grosor que diga `thick(vuelta, altura, x)`. En el borde se mete en la cabeza para que no se vea hueco.
+function shell({ edge, thick, from = 0, cols = 28, rows = 9, sweep = Math.PI }) {
+  const pos = [], index = [];
+  for (let r = 0; r <= rows; r++) {
+    for (let c = 0; c <= cols; c++) {
+      const a = ((c / cols) * 2 - 1) * sweep;
+      const turn = Math.abs(a) / Math.PI;
+      const start = typeof from === 'function' ? from(turn) : from;
+      const v = r / rows;
+      const th = start + (edge(turn) - start) * v;
+      const dir = new THREE.Vector3(Math.sin(a) * Math.sin(th), Math.cos(th), -Math.cos(a) * Math.sin(th));
+      const fade = (from ? Math.min(1, v * 5) : 1) * Math.sqrt(Math.max(0, 1 - v ** 5));
+      const t = -0.003 + (thick(turn, SKULL.y * dir.y, a, th) + 0.003) * fade;
+      pos.push(dir.x * (SKULL.x + t), H + dir.y * (SKULL.y + t), dir.z * (SKULL.z + t));
+      if (r < rows && c < cols) {
+        const i = r * (cols + 1) + c;
+        index.push(i, i + 1, i + cols + 1, i + 1, i + cols + 2, i + cols + 1);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(index);
+  return smoothed(g);
+}
+// Une los vértices repetidos (costura y coronilla) para que la luz no marque la junta.
+function smoothed(g) {
+  for (const n of Object.keys(g.attributes)) if (n !== 'position') g.deleteAttribute(n);
+  const m = mergeVertices(g, 1e-5);
+  m.computeVertexNormals();
+  return m;
+}
+const deg = (d) => (d * Math.PI) / 180;
+// Línea del pelo: frente, lados (por encima de las orejas) y nuca, en grados desde la coronilla.
+const hairline = (front, side, back) => (t) => deg(t < 0.5 ? lerp(front, side, smooth(0.12, 0.5, t)) : lerp(side, back, smooth(0.5, 0.85, t)));
+// Con la gorra puesta el pelo se aplasta de la cinta hacia arriba y en las sienes.
+const CAP_LINE = 0.052;
+const underCap = (thick) => (t, y, a, th) => lerp(0.004, lerp(thick(t, y, a, th), 0.002, smooth(CAP_LINE - 0.055, CAP_LINE - 0.012, y)), smooth(0.3, 0.55, t));
+
+// Tubo que se estrecha: coleta y mechones.
+function tail(points, radii, segments = 12, sides = 9) {
+  const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
+  const g = new THREE.TubeGeometry(curve, segments, 1, sides);
+  const p = g.attributes.position;
+  const v = new THREE.Vector3();
+  for (let i = 0; i <= segments; i++) {
+    const c = curve.getPointAt(i / segments);
+    const f = (i / segments) * (radii.length - 1);
+    const k = Math.min(radii.length - 2, Math.floor(f));
+    const r = lerp(radii[k], radii[k + 1], f - k);
+    for (let j = 0; j <= sides; j++) {
+      const n = i * (sides + 1) + j;
+      v.fromBufferAttribute(p, n).sub(c).multiplyScalar(r).add(c);
+      p.setXYZ(n, v.x, v.y, v.z);
+    }
+  }
+  return smoothed(g);
+}
+
+const HAIR = {
+  rapado: { edge: hairline(56, 80, 116), thick: () => 0.006 },
+  corto: {
+    edge: hairline(52, 82, 122),
+    // Más volumen en el flequillo, peinado hacia un lado.
+    thick: (t, y, a, th) => 0.018 + 0.016 * smooth(0.5, 0.05, t) * smooth(0.15, 0.75, th) * (1 + 0.4 * Math.sin(a)),
+  },
+  rizado: {
+    edge: hairline(50, 92, 128),
+    cols: 40, rows: 15,
+    thick: (t, y, a, th) => 0.043 + 0.0075 * smooth(0, 0.35, th) * (Math.sin(a * 11 + Math.sin(th * 7) * 1.4) * Math.sin(th * 13) + 0.5 * Math.sin(a * 6 - th * 9)),
+  },
+  melena: { edge: hairline(47, 104, 132), thick: (t, y) => 0.017 + 0.008 * smooth(0.02, -0.08, y) * smooth(0.25, 0.5, t) },
+  // Para la coleta y el moño. Con gorra se ve igual que el corto.
+  recogido: { edge: hairline(46, 82, 124), thick: () => 0.0125 },
+};
+for (const [name, h] of Object.entries(HAIR)) {
+  add(`pelo_${name}`, shell(h), head);
+  if (name !== 'recogido') add(`pelo_${name}_gorra`, shell({ ...h, from: (t) => Math.min(h.edge(t) - 0.05, deg(63)), rows: Math.ceil((h.rows ?? 9) * 0.6), thick: underCap(h.thick) }), head);
+}
+// Lo que cuelga por detrás se ve igual con gorra que sin ella.
+{
+  // Melena: cae hasta los hombros por detrás y por los lados del cuello.
+  const pos = [], index = [], cols = 20, rows = 10;
+  for (const [layer, inset] of [[0, 0], [1, 0.022]]) {
+    for (let r = 0; r <= rows; r++) {
+      for (let c = 0; c <= cols; c++) {
+        const a = lerp(-0.6, 0.6, c / cols) * Math.PI;
+        const v = r / rows;
+        const side = Math.abs(c / cols - 0.5) * 2;
+        const y = lerp(0.07, -0.235 + 0.035 * side ** 3, v);
+        const wave = 0.0035 * Math.sin(a * 9) * v;
+        const rad = lerp(0.098, 0.139, smooth(0, 0.42, v)) + wave - inset * smooth(0, 0.3, v) - 0.012 * smooth(0.8, 1, v) - 0.013 * smooth(0.8, 1, side);
+        pos.push(Math.sin(a) * rad * lerp(1, 0.95, v), H + y, Math.cos(a) * rad * 1.06);
+        if (r < rows && c < cols) {
+          const i = layer * (rows + 1) * (cols + 1) + r * (cols + 1) + c;
+          const q = [i, i + cols + 1, i + 1, i + 1, i + cols + 1, i + cols + 2];
+          index.push(...(layer ? q.reverse() : q));
+        }
+      }
+    }
+  }
+  // Bordes entre la capa de fuera y la de dentro.
+  const at2 = (layer, r, c) => layer * (rows + 1) * (cols + 1) + r * (cols + 1) + c;
+  for (let c = 0; c < cols; c++) index.push(at2(0, rows, c), at2(1, rows, c), at2(0, rows, c + 1), at2(0, rows, c + 1), at2(1, rows, c), at2(1, rows, c + 1));
+  for (let r = 0; r < rows; r++) {
+    index.push(at2(0, r, 0), at2(1, r, 0), at2(0, r + 1, 0), at2(0, r + 1, 0), at2(1, r, 0), at2(1, r + 1, 0));
+    index.push(at2(0, r, cols), at2(0, r + 1, cols), at2(1, r, cols), at2(1, r, cols), at2(0, r + 1, cols), at2(1, r + 1, cols));
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(index);
+  add('melena', smoothed(g), head);
+}
+add('coleta', tail([[0, H + 0.035, 0.122], [0, H + 0.06, 0.17], [0, H + 0.03, 0.212], [0, H - 0.06, 0.222], [0, H - 0.16, 0.2], [0, H - 0.215, 0.205]], [0.016, 0.022, 0.034, 0.036, 0.026, 0.004]), head);
+add('mono', at(new THREE.SphereGeometry(0.047, 14, 10).scale(1, 0.92, 0.86), 0, H + 0.052, 0.158), head);
+add('goma', at(new THREE.TorusGeometry(0.0205, 0.0065, 6, 12).rotateX(0.55), 0, H + 0.052, 0.143), head);
+
+add('barba', shell({ sweep: Math.PI * 0.5, cols: 22, rows: 7, from: (t) => deg(lerp(118, 88, smooth(0.13, 0.42, t))), edge: () => deg(158), thick: () => 0.011 }), head);
+add('barba', at(new THREE.TorusGeometry(0.05, 0.0066, 6, 12, 1.24).rotateZ(Math.PI / 2 - 0.62).scale(1, 0.55, 1), 0, H - 0.0655, -0.1165), head);
+
+// Gorra, visera y cinta. La gorra deja fuera la nuca; la visera y la cinta van por encima del pelo.
+const brim = () => at(new THREE.CylinderGeometry(0.104, 0.104, 0.011, 20, 1, false, Math.PI / 2, Math.PI).scale(1, 1, 1.3).rotateX(-0.16), 0, H + 0.056, -0.098);
+add('gorra', at(new THREE.SphereGeometry(0.1275, 20, 9, 0, Math.PI * 2, 0, Math.PI / 2.1).scale(0.97, 1.0, 1.04), 0, H + 0.037), head);
+add('gorra', brim(), head);
+add('gorra_boton', at(new THREE.SphereGeometry(0.013, 8, 6).scale(1, 0.6, 1), 0, H + 0.165), head);
+const HAIR_ROOM = 0.0235;
+function band(y0, y1, extra) {
+  const pos = [], index = [], cols = 32;
+  const rings = [[y0, -0.004], [y0, extra], [(y0 + y1) / 2, extra + 0.0025], [y1, extra], [y1, -0.004]];
+  rings.forEach(([y, e], r) => {
+    for (let c = 0; c <= cols; c++) {
+      const a = ((c / cols) * 2 - 1) * Math.PI;
+      const room = lerp(0.004, HAIR_ROOM, smooth(0.1, 0.42, Math.abs(a) / Math.PI));
+      const k = Math.sqrt(1 - (y / SKULL.y) ** 2);
+      const out = e < 0 ? e : e + room;
+      pos.push(Math.sin(a) * (SKULL.x * k + out), H + y, -Math.cos(a) * (SKULL.z * k + out));
+      if (r < rings.length - 1 && c < cols) {
+        const i = r * (cols + 1) + c;
+        index.push(i, i + 1, i + cols + 1, i + 1, i + cols + 2, i + cols + 1);
+      }
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(index.reverse());
+  return smoothed(g);
+}
+add('visera', band(0.044, 0.074, 0.002), head);
+add('visera', brim(), head);
+add('cinta', band(0.05, 0.079, 0.002), head);
+
+// ---------- Brazos: el codo dobla con mezcla suave de pesos ----------
 for (const [side, x] of [['L', -0.22], ['R', 0.22]]) {
   const sh = `shoulder${side}`, el = `elbow${side}`, ha = `hand${side}`;
   const armW = (v) => blend(sh, el, smooth(1.15, 1.07, v.y));
-  add('skin', at(lathe([[0, 1.43], [0.046, 1.42], [0.05, 1.33], [0.045, 1.2], [0.04, 1.11], [0.041, 1.0], [0.034, 0.88], [0.03, 0.86], [0, 0.855]], 12), x, 0), armW);
-  add('shirt', at(lathe([[0, 1.48], [0.052, 1.47], [0.062, 1.42], [0.059, 1.33], [0.056, 1.315], [0, 1.31]], 14), x, 0), (v) => blend('torso', sh, smooth(1.47, 1.4, v.y)));
-  add('skin', at(new THREE.SphereGeometry(0.044, 10, 8).scale(0.85, 1.2, 1), x, 0.82), rigid(ha));
-  if (side === 'R') add('trim', at(lathe([[0.04, 0.9], [0.043, 0.905], [0.043, 0.95], [0.04, 0.955]], 12), x, 0), rigid(el));
+  const shoulderW = (v) => blend('torso', sh, smooth(1.47, 1.4, v.y));
+  add('piel', at(lathe([[0, 1.43], [0.046, 1.42], [0.05, 1.33], [0.045, 1.2], [0.04, 1.11], [0.041, 1.0], [0.034, 0.88], [0.03, 0.86], [0, 0.855]], 12), x, 0), armW);
+  add('piel', at(new THREE.SphereGeometry(0.044, 10, 8).scale(0.85, 1.2, 1), x, 0.82), rigid(ha));
+  add('manga', at(lathe([[0, 1.487], [0.026, 1.483], [0.047, 1.467], [0.059, 1.437], [0.0625, 1.4], [0.062, 1.325], [0.057, 1.314], [0, 1.31]], 14), x, 0), shoulderW);
+  add('hombro', at(lathe([[0, 1.475], [0.026, 1.471], [0.044, 1.456], [0.0545, 1.428], [0.056, 1.4], [0.0495, 1.33], [0, 1.32]], 14), x, 0), shoulderW);
+  if (side === 'R') add('blanco', at(lathe([[0.04, 0.9], [0.043, 0.905], [0.043, 0.95], [0.04, 0.955]], 12), x, 0), rigid(el));
 }
 
-// Piernas: pernera del pantalón, pierna con rodilla, calcetín y zapatilla.
+// ---------- Piernas: rodilla, calcetín, zapatilla y lo que se lleve encima ----------
+const LEG = [[0.075, 0.78], [0.068, 0.62], [0.056, 0.5], [0.054, 0.44], [0.062, 0.34], [0.05, 0.22], [0.038, 0.12]];
 for (const [side, x] of [['L', -0.1], ['R', 0.1]]) {
   const th = `thigh${side}`, kn = `knee${side}`;
   const legW = (v) => (v.y > 0.86 ? blend('pelvis', th, smooth(0.95, 0.86, v.y)) : blend(th, kn, smooth(0.53, 0.42, v.y)));
-  add('shorts', at(lathe([[0, 0.98], [0.094, 0.97], [0.098, 0.86], [0.093, 0.7], [0.09, 0.68], [0, 0.675]], 14), x, 0), legW);
-  add('skin', at(lathe([[0, 0.8], [0.075, 0.78], [0.068, 0.62], [0.056, 0.5], [0.054, 0.44], [0.062, 0.34], [0.05, 0.22], [0.038, 0.12], [0, 0.1]], 12), x, 0), legW);
-  add('trim', at(lathe([[0.04, 0.09], [0.045, 0.1], [0.044, 0.17], [0.04, 0.18]], 12), x, 0), rigid(kn));
-  add('shoe', at(new THREE.CapsuleGeometry(0.052, 0.17, 4, 10).rotateX(Math.PI / 2).scale(1, 0.75, 1), x, 0.05, -0.045), rigid(kn));
-  add('sole', at(new THREE.BoxGeometry(0.096, 0.02, 0.262), x, 0.01, -0.045), rigid(kn));
+  add('piel', at(lathe([[0, 0.8], ...LEG, [0, 0.1]], 12), x, 0), legW);
+  add('pantalon', at(lathe([[0, 1.0], [0.045, 0.99], [0.072, 0.96], [0.09, 0.91], [0.097, 0.85], [0.094, 0.7], [0.091, 0.68], [0, 0.675]], 14), x, 0), legW);
+  add('mallas', at(lathe([[0, 1.0], [0.045, 0.99], [0.07, 0.96], [0.086, 0.91], [0.089, 0.86], ...LEG.map(([r, y]) => [r + 0.005, y]), [0.03, 0.115]], 14), x, 0), legW);
+  add('falda', at(lathe([[0, 1.0], [0.045, 0.99], [0.07, 0.96], [0.086, 0.91], [0.089, 0.86], [0.083, 0.77], [0.07, 0.765]], 14), x, 0), legW);
+  add('blanco', at(lathe([[0.04, 0.09], [0.045, 0.1], [0.044, 0.17], [0.04, 0.18]], 12), x, 0), rigid(kn));
+  add('zapatilla', at(new THREE.CapsuleGeometry(0.052, 0.17, 4, 10).rotateX(Math.PI / 2).scale(1, 0.75, 1), x, 0.05, -0.045), rigid(kn));
+  add('suela', at(new THREE.BoxGeometry(0.096, 0.02, 0.262), x, 0.01, -0.045), rigid(kn));
+}
+{
+  // Falda con tablas: por arriba sigue a la cadera y el bajo acompaña a las piernas.
+  const profile = [[0.166, 1.015], [0.176, 0.95], [0.193, 0.88], [0.216, 0.8], [0.238, 0.72], [0.226, 0.722], [0.18, 0.84]];
+  const g = lathe(profile, 48, 0.8);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i);
+    const pleat = 1 + 0.045 * smooth(0.95, 0.72, y) * Math.cos(Math.atan2(p.getZ(i), p.getX(i)) * 16);
+    p.setXYZ(i, p.getX(i) * pleat, y, p.getZ(i) * pleat);
+  }
+  add('falda', smoothed(g), (v) => {
+    const follow = smooth(0.97, 0.74, v.y) * 0.62;
+    const right = smooth(-0.1, 0.1, v.x);
+    return [['pelvis', 1 - follow], ['thighL', follow * (1 - right)], ['thighR', follow * right]];
+  });
 }
 
 // ---------- Pala (hija de la mano derecha, rígida) ----------
@@ -167,30 +343,16 @@ function paddleGeometry() {
   return { frame: mergeGeometries(strip(frame)), face: mergeGeometries(strip(face)), grip: mergeGeometries(strip(grip)), dark: mergeGeometries(strip(dark)) };
 }
 
-// ---------- Materiales (la camiseta se tiñe en el juego con el color de cada jugador) ----------
-const M = {
-  skin: { color: 0xd9a066, roughness: 0.75 },
-  shirt: { color: 0xffffff, roughness: 0.65 },
-  trim: { color: 0xf4f4f4, roughness: 0.7 },
-  shorts: { color: 0x1d232b, roughness: 0.8 },
-  shoe: { color: 0xf2f2f2, roughness: 0.55 },
-  sole: { color: 0x2b2b2b, roughness: 0.9 },
-  cap: { color: 0x15181d, roughness: 0.6 },
-  hair: { color: 0x3a2618, roughness: 0.9 },
-  dark: { color: 0x15181d, roughness: 0.5 },
-  frame: { color: 0x151515, roughness: 0.35, metalness: 0.3 },
-  face: { color: 0xe9e9e9, roughness: 0.5 },
-  grip: { color: 0xf7f7f7, roughness: 0.9 },
-};
-const mat = (name) => {
-  const m = new THREE.MeshStandardMaterial(M[name]);
+// ---------- Piezas (el color de cada una se pone al jugar) ----------
+const plain = (name) => {
+  const m = new THREE.MeshStandardMaterial();
   m.name = name;
   return m;
 };
 
-const bodyNames = Object.keys(parts).filter((k) => parts[k].length);
+const bodyNames = Object.keys(parts);
 const bodyGeo = mergeGeometries(bodyNames.map((k) => mergeGeometries(parts[k])), true);
-const body = new THREE.SkinnedMesh(bodyGeo, bodyNames.map(mat));
+const body = new THREE.SkinnedMesh(bodyGeo, bodyNames.map(plain));
 body.name = 'cuerpo';
 
 const scene = new THREE.Scene();
@@ -202,8 +364,8 @@ model.updateMatrixWorld(true);
 body.bind(new THREE.Skeleton(BONES));
 
 const pg = paddleGeometry();
-const paddleNames = ['frame', 'face', 'grip', 'dark'];
-const paddle = new THREE.Mesh(mergeGeometries(paddleNames.map((k) => pg[k]), true), paddleNames.map((k) => mat(k === 'dark' ? 'frame' : k)));
+const PADDLE = { frame: 'pala_marco', face: 'pala_cara', grip: 'pala_puno', dark: 'pala_agujeros' };
+const paddle = new THREE.Mesh(mergeGeometries(Object.keys(PADDLE).map((k) => pg[k]), true), Object.values(PADDLE).map(plain));
 paddle.name = 'pala';
 paddle.rotation.x = 0.25;
 B.handR.add(paddle);
@@ -247,7 +409,6 @@ const POSE = {
     { z: 0.14, y: 0, x: 0.05, elbow: 0.12, twist: 0.08, lx: 0.05, lz: -0.12, le: 0.12, lean: 0.2, nod: 0.5 },
   ],
 };
-const lerp = (a, b, t) => a + (b - a) * t;
 function samplePoses(keys, t) {
   const f = t * (keys.length - 1);
   const i = Math.min(keys.length - 2, Math.floor(f));
@@ -304,9 +465,14 @@ const glb = await new GLTFExporter().parseAsync(scene, { binary: true, animation
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.encoder': MeshoptEncoder });
 const doc = await io.readBinary(new Uint8Array(glb));
 await MeshoptEncoder.ready;
-await doc.transform(dedup(), prune({ keepLeaves: true }), resample(), reorder({ encoder: MeshoptEncoder }), quantize(), meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
+// Cada pieza, con sus propios vértices: el juego solo junta las que se ven.
+for (const mesh of doc.getRoot().listMeshes()) mesh.listPrimitives().forEach((p) => compactPrimitive(p));
+// Medio milímetro de precisión en las posiciones y 8 bits en las normales: no se nota y pesa bastante menos.
+const precision = { quantizePosition: 12, quantizeNormal: 8 };
+await doc.transform(dedup({ keepUniqueNames: true }), prune({ keepLeaves: true }), resample(), reorder({ encoder: MeshoptEncoder }), quantize(precision), meshopt({ encoder: MeshoptEncoder, level: 'medium', ...precision }));
 const out = await io.writeBinary(doc);
 await mkdir(dirname(OUT), { recursive: true });
 await writeFile(OUT, out);
 console.log(`jugador.glb: ${(glb.byteLength / 1024).toFixed(1)} KB sin comprimir → ${(out.byteLength / 1024).toFixed(1)} KB con meshopt`);
+console.log(`piezas: ${bodyNames.map((k) => `${k} ${parts[k].reduce((n, g) => n + g.attributes.position.count, 0)}`).join(', ')}`);
 console.log(`vértices cuerpo: ${bodyGeo.attributes.position.count}, pala: ${paddle.geometry.attributes.position.count}, clips: ${clips.map((c) => c.name).join(', ')}`);

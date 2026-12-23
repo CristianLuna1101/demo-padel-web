@@ -19,10 +19,14 @@ import { FORMATS, DEUCE_RULES } from './game/Scoring.js';
 import { SERVE_CHARGE_TIME, SERVE_SAFE_POWER, serveBoxOf, serveTarget } from './game/Serve.js';
 import { Practice, DRILLS } from './game/Practice.js';
 import { LEVELS, loadRecord, saveRecord } from './config/options.js';
+import { randomLook } from './config/look.js';
 import { options, onOptionChange, setOption } from './ui/Menu.js';
+import { profile } from './ui/Profile.js';
+import { LookScreen } from './ui/LookScreen.js';
 import { renderSummary } from './ui/MatchSummary.js';
 import { predictPlayerHit, StablePrediction } from './game/ShotAssist.js';
 import { ShotMarker } from './scene/ShotMarker.js';
+import { Showcase } from './scene/Showcase.js';
 import { REMATE_CHARGE, KILL } from './game/ShotPlanner.js';
 import { TouchControls } from './input/TouchControls.js';
 import { OnlineLobby } from './net/OnlineLobby.js';
@@ -131,6 +135,10 @@ const partnerMesh = new PlayerMesh(scene, PARTNER_COLOR, false);
 const ai2Mesh = new PlayerMesh(scene, AI2_COLOR, false);
 partnerMesh.root.visible = false;
 ai2Mesh.root.visible = false;
+playerMesh.dress(profile.look);
+aiMesh.dress(randomLook());
+// Pantallas con un jugador de cerca: la cámara se la lleva el escaparate.
+const showcase = new Showcase(camera);
 // Online: una malla por puesto con el color de su equipo (Rojo p0/p1, Azul a0/a1). Solo la tuya lleva retícula.
 const SEAT_COLORS = { p0: COLORS.PLAYER, p1: PARTNER_COLOR, a0: 0x2563eb, a1: AI2_COLOR };
 const seatMeshes = Object.fromEntries(Object.entries(SEAT_COLORS).map(([seat, color]) => [seat, new PlayerMesh(scene, color)]));
@@ -367,8 +375,9 @@ window.addEventListener('keydown', (e) => {
   if (MOVE_KEYS[e.code] || e.code === 'Space' || e.code === 'F1') e.preventDefault();
   keys.add(e.code);
   if (e.repeat) return;
+  if (e.code === 'Escape' && SUBMENUS.has(appState)) return ACTIONS.menu();
   if (e.code === 'Escape' || e.code === 'KeyP') return togglePause();
-  if (e.code === 'Enter' && appState === 'menu') return startMatch();
+  if (e.code === 'Enter' && (appState === 'menu' || appState === 'setup') && !(e.target instanceof HTMLButtonElement)) return startMatch();
   if (e.code === 'F1') return toggleHelp();
   if (e.code === 'KeyM') return showNotice(toggleSound());
   if (appState !== 'playing') return;
@@ -503,19 +512,25 @@ function updateGameCamera(dt) {
 
 const screens = {
   menu: document.getElementById('menu'),
+  setup: document.getElementById('setup'),
+  look: document.getElementById('look'),
   drills: document.getElementById('drills'),
   online: document.getElementById('online'),
   paused: document.getElementById('pause'),
   waiting: document.getElementById('wait'),
   over: document.getElementById('over'),
 };
+// Pantallas que se abren desde el menú y vuelven a él.
+const SUBMENUS = new Set(['setup', 'look', 'drills']);
+const isMenu = (state) => state === 'menu' || state === 'online' || SUBMENUS.has(state);
 let appState = 'menu';
 
 function setAppState(next) {
   appState = next;
   document.activeElement?.blur();
+  if (showcase.active) closeShowcase();
   for (const [name, el] of Object.entries(screens)) el.hidden = name !== next;
-  document.getElementById('hud').classList.toggle('in-menu', next === 'menu' || next === 'online' || next === 'drills');
+  document.getElementById('hud').classList.toggle('in-menu', isMenu(next));
   document.getElementById('hud').classList.toggle('in-over', next === 'over');
   document.getElementById('hud').classList.toggle('playing', next === 'playing');
   updateHelp();
@@ -523,12 +538,45 @@ function setAppState(next) {
   touch.reset();
   if (next === 'playing') touch.enterFullscreen();
   impacts.crowd.setActive((next === 'playing' || next === 'over') && !(match instanceof Practice));
-  if (next === 'menu' || next === 'online' || next === 'drills') confetti.stop();
+  if (isMenu(next)) confetti.stop();
   input.isCharging = false;
   input.releaseHit = false;
   serveHold = null;
   player.charge = 0;
   if (orbitMode && next !== 'playing') toggleOrbit();
+}
+
+// Un jugador de cerca junto al panel de una pantalla; los demás se quitan de en medio.
+function openShowcase(meshes, screen, view) {
+  for (const m of [playerMesh, aiMesh, partnerMesh, ai2Mesh]) showMesh(m, meshes.includes(m));
+  ballMesh.mesh.visible = false;
+  showcase.open(meshes, screens[screen], view);
+}
+
+function closeShowcase() {
+  showcase.shut();
+  fitCamera();
+  ballMesh.mesh.visible = true;
+  showOfflineMeshes();
+  updateOfflineMeshes();
+}
+
+function showOfflineMeshes() {
+  showMesh(playerMesh, true, true);
+  showMesh(aiMesh, !!ai);
+  showMesh(partnerMesh, !!partner);
+  showMesh(ai2Mesh, !!ai2);
+}
+
+const lookScreen = new LookScreen({
+  onChange: () => playerMesh.dress(profile.look),
+  onView: (view) => (showcase.view = view),
+});
+
+function openLook() {
+  setAppState('look');
+  openShowcase([playerMesh], 'look', 'face');
+  lookScreen.show();
 }
 
 // La dificultad también se puede cambiar en mitad de un partido contra la IA.
@@ -552,8 +600,7 @@ function startMatch() {
   if (ai2) ai2.homeLane = 1;
   teams = { player: partner ? [player, partner] : [player], ai: ai2 ? [ai, ai2] : [ai] };
   coordinators = options.doubles ? [new TeamCoordinator(1, [partner], player), new TeamCoordinator(-1, [ai, ai2])] : [];
-  partnerMesh.root.visible = !!partner;
-  ai2Mesh.root.visible = !!ai2;
+  for (const m of [aiMesh, partnerMesh, ai2Mesh]) m.dress(randomLook());
   match = new MatchManager({ deuce: options.deuce, format: options.format });
   match.onNewPoint = () => coordinators.forEach((c) => c.newPoint());
   practice3D.hide();
@@ -570,8 +617,6 @@ function startPractice(drill) {
   partner = ai2 = null;
   teams = { player: [player], ai: ai ? [ai] : [] };
   coordinators = [];
-  aiMesh.root.visible = !!ai;
-  partnerMesh.root.visible = ai2Mesh.root.visible = false;
   beginOffline();
 }
 
@@ -583,6 +628,7 @@ function beginOffline() {
   prediction = NO_PREDICTION;
   shotLabelTimer = 0;
   helpTimer = practising() ? 0 : HELP_TIME;
+  showOfflineMeshes();
   setAppState('playing');
 }
 
@@ -680,6 +726,8 @@ function showMatchOver() {
 // Qué hace cada botón con data-action (los conecta src/start.js).
 export const ACTIONS = {
   start: startMatch,
+  setup: () => setAppState('setup'),
+  look: openLook,
   resume: togglePause,
   restart: startMatch,
   rematch: () => (online ? requestRematch() : startMatch()),
@@ -697,7 +745,8 @@ export const ACTIONS = {
   drills: showDrills,
   sound: toggleSound,
 };
-setAppState('menu');
+// Las opciones del partido se pueden abrir antes de que acabe de cargar todo.
+setAppState(screens.setup.hidden ? 'menu' : 'setup');
 
 // ---------- Modo online (1 contra 1 o 2 contra 2) ----------
 let online = null;
@@ -733,7 +782,7 @@ function setOnlineLook(seat, seats = {}) {
   // Online, el marcador lleva los nombres de cada equipo (tu equipo arriba, tú primero).
   const team = (mine) => Object.keys(seats).filter((k) => (k[0] === seat?.[0]) === mine).sort((a, b) => (b === seat) - (a === seat));
   const names = (list) => list.map((k) => seats[k].name).join(' / ');
-  hud.namePlayer.textContent = seat ? names(team(true)) : 'Jugador';
+  hud.namePlayer.textContent = seat ? names(team(true)) : profile.name || 'Jugador';
   hud.nameAi.textContent = seat ? names(team(false)) : 'IA';
   for (const [k, tag] of Object.entries(nameTags)) {
     tag.textContent = seat && k in seats && k !== seat ? seats[k].name : '';
@@ -999,7 +1048,8 @@ function loop(now) {
   confetti.update(dt);
   if (online && appState !== 'online') return onlineFrame(dt, now);
   if (appState !== 'playing') {
-    if (appState === 'over') updateOfflineMeshes();
+    if (showcase.active) showcase.update(dt);
+    else if (appState === 'over') updateOfflineMeshes();
     else if (appState !== 'paused') updateMenuCamera(dt);
     renderFrame();
     return;

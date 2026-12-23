@@ -25,16 +25,17 @@ export class RivalSearch {
     return !!this.net;
   }
 
-  start(net, name) {
+  // me: { name, look }, lo que verá el rival.
+  start(net, me) {
     this.net = net;
-    this.name = name;
+    this.me = me;
     this.startedAt = performance.now();
     clearInterval(this.timer);
     this.timer = setInterval(() => this.#tick(), 500);
     net.on('finding', (m) => this.#finding(m));
     net.on('found', (m) => this.#found(m));
     net.on('unfound', (m) => this.#ended(m.msg));
-    net.send({ t: 'find', name });
+    net.send({ t: 'find', ...me });
     this.#say('Ahora mismo no hay nadie más esperando. En cuanto entre alguien, te avisamos.');
     this.#tick();
   }
@@ -108,7 +109,7 @@ export class RivalSearch {
       if (i) await sleep(RETRY_EVERY);
       try {
         await net.connect();
-        return net.send({ t: 'find', name: this.name });
+        return net.send({ t: 'find', ...this.me });
       } catch {
         // Sin conexión todavía.
       }

@@ -1,6 +1,8 @@
 import { NetClient, resolveServerUrls, blockedFallbackUrl } from './NetClient.js';
 import { RivalSearch } from './RivalSearch.js';
 import { FORMATS, DEUCE_RULES } from '../game/Scoring.js';
+import { packLook } from '../config/look.js';
+import { onProfileChange, profile } from '../ui/Profile.js';
 
 // Pantallas del modo online: carga del servidor, crear o unirse a una sala y avisos.
 const TIPS = [
@@ -18,22 +20,12 @@ const SLOW_AFTER = 10;
 const FILL_TAU = 22;
 const FILL_MAX = 0.95;
 const CODE_RE = /^[A-Z]{4}$/;
-const NAME_KEY = 'padel.nombre';
-const NAME_MAX = 16;
 const SEAT_KEY = 'padel.sala';
 // Al abrir el juego solo se vuelve a una partida reciente.
 const SEAT_MAX_AGE = 10 * 60 * 1000;
 // Intentos de volver tras un corte (2 minutos o más: es lo que el servidor guarda el sitio) y al abrir el juego.
 const BACK_TRIES = { page: 80, load: 4 };
 const BACK_EVERY = 1500;
-
-function storedName() {
-  try {
-    return localStorage.getItem(NAME_KEY) ?? '';
-  } catch {
-    return '';
-  }
-}
 
 // Tu sitio en la sala (código y clave) se guarda por si se recarga la página o el móvil cierra el juego.
 // El de esta pestaña manda sobre el último que se usó en el navegador.
@@ -95,29 +87,15 @@ export class OnlineLobby {
     input.addEventListener('keydown', (e) => {
       if (e.code === 'Enter' || e.code === 'NumpadEnter') this.#join(input.value);
     });
-    // Tu nombre: se guarda en el navegador y, si ya estás en una sala, se manda al servidor.
-    this.name = storedName();
-    this.nameInputs = [...this.screen.querySelectorAll('.player-name')];
-    for (const n of this.nameInputs) {
-      n.value = this.name;
-      n.addEventListener('input', () => this.#setName(n.value, n));
-      n.addEventListener('change', () => this.#sendName());
-      n.addEventListener('keydown', (e) => {
-        if (e.code === 'Enter' || e.code === 'NumpadEnter') n.blur();
-      });
-    }
+    // Quien ya está en una sala y cambia de nombre lo manda al servidor.
+    onProfileChange(() => {
+      if (this.room && !this.room.playing) this.net?.send({ t: 'name', ...this.#me() });
+    });
   }
 
-  #setName(value, from) {
-    this.name = [...value].slice(0, NAME_MAX).join('');
-    for (const n of this.nameInputs) if (n !== from) n.value = this.name;
-    try {
-      localStorage.setItem(NAME_KEY, this.name.trim());
-    } catch {}
-  }
-
-  #sendName() {
-    if (this.room && !this.room.playing) this.net?.send({ t: 'name', name: this.name.trim() });
+  // Lo que ven los demás de ti.
+  #me() {
+    return { name: profile.name, look: packLook(profile.look) };
   }
 
   #step(name) {
@@ -130,7 +108,7 @@ export class OnlineLobby {
     if (a === 'create') {
       this.#status('lobby-status', 'Creando sala…');
       const { deuce, format, level } = this.getOptions();
-      return this.net?.send({ t: 'create', deuce, format, golden: deuce !== 'advantage', level, name: this.name.trim() });
+      return this.net?.send({ t: 'create', deuce, format, golden: deuce !== 'advantage', level, ...this.#me() });
     }
     if (a === 'find') return this.find();
     if (a === 'find-ai') {
@@ -164,7 +142,7 @@ export class OnlineLobby {
     if (!this.search.active) {
       this.#leftRoom();
       this.retry = () => this.find();
-      this.search.start(this.net, this.name.trim());
+      this.search.start(this.net, this.#me());
     }
     this.#step('find');
   }
@@ -174,7 +152,7 @@ export class OnlineLobby {
     if (!CODE_RE.test(code)) return this.#status('lobby-status', 'El código tiene 4 letras');
     this.#status('lobby-status', 'Entrando en la sala…');
     const seat = savedSeat();
-    this.net?.send({ t: 'join', code, name: this.name.trim(), key: seat?.code === code ? seat.key : null });
+    this.net?.send({ t: 'join', code, ...this.#me(), key: seat?.code === code ? seat.key : null });
   }
 
   #status(id, text) {
@@ -276,7 +254,7 @@ export class OnlineLobby {
       if (i || again) await sleep(BACK_EVERY);
       try {
         await net.connect();
-        return net.send({ t: 'join', code: this.code, key: this.key, name: this.name.trim(), back: true, same: how === 'page' });
+        return net.send({ t: 'join', code: this.code, key: this.key, ...this.#me(), back: true, same: how === 'page' });
       } catch {
         // Sin conexión todavía.
       }
@@ -400,7 +378,7 @@ export class OnlineLobby {
     start.hidden = !m.host;
     start.disabled = !m.canStart;
     $('room-host-wait').hidden = m.host;
-    if (m.you && m.seats[m.you]) for (const n of this.nameInputs) n.placeholder = m.seats[m.you];
+    if (m.you && m.seats[m.you]) for (const n of this.screen.querySelectorAll('.player-name')) n.placeholder = m.seats[m.you];
     this.#status('waiting-status', m.wait);
     this.#step('waiting');
   }

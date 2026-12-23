@@ -23,15 +23,22 @@ const boot = $('boot');
 const retryBtn = $('boot-retry');
 const say = (text) => ($('boot-text').textContent = text);
 
-// Estos botones no necesitan el juego.
+// Estos botones no necesitan el juego: funcionan aunque aún se esté descargando.
 const EARLY = { fullscreen: toggleFullscreen, iosTipClose: closeIosTip };
+const UNTIL_READY = { setup: () => showSetup(true), menu: () => showSetup(false) };
 let game = null;
 let pressed = null;
+
+function showSetup(on) {
+  $('setup').hidden = !on;
+  $('menu').hidden = on;
+}
 
 function press(button) {
   const action = button.dataset.action;
   if (EARLY[action]) return EARLY[action]();
   if (game) return game.ACTIONS[action]();
+  if (UNTIL_READY[action]) return UNTIL_READY[action]();
   pressed?.classList.remove('waiting');
   pressed = button;
   pressed.classList.add('waiting');
@@ -60,7 +67,7 @@ function ready(module) {
   if (!pressed) return;
   pressed.classList.remove('waiting');
   // Un enlace de sala o volver a una partida mandan sobre lo que se haya pulsado.
-  if (!$('menu').hidden) press(pressed);
+  if (!$('menu').hidden || !$('setup').hidden) press(pressed);
 }
 
 // Pide todos los archivos otra vez: al publicar una versión, el navegador puede tener guardados algunos de la anterior.

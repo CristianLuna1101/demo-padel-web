@@ -2,12 +2,16 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { DEFAULT_LOOK, lookColor } from '../config/look.js';
 import { BasicPlayerMesh } from './BasicPlayerMesh.js';
 import { createAimMarker, placeAimMarker } from './AimMarker.js';
 
 // Jugador 3D (assets/modelos/jugador.glb, generado con tools/modelos y comprimido con meshoptimizer)
 // animado con AnimationMixer: piernas (parado/carrera) y tronco (parado/carrera/golpe/gesto) se mezclan por separado.
-const MODEL_URL = new URL('../../assets/modelos/jugador.glb?v=2', import.meta.url).href;
+// El modelo trae el cuerpo en piezas (peinados, gorras, faldas...). Al vestir a un jugador se juntan las de su
+// aspecto en una sola malla con sus colores, y así dibujarlo cuesta lo mismo lleve lo que lleve.
+const MODEL_URL = new URL('../../assets/modelos/jugador.glb?v=3', import.meta.url).href;
 
 const MAX_YAW = 0.6;
 const STRIDE = 2.4;
@@ -29,14 +33,87 @@ function shotClip(shotType, shotSide) {
   return shotSide === 'backhand' ? 'golpe_backhand' : 'golpe_forehand';
 }
 
+const WHITE = 0xf4f4f4;
+const DARK = 0x15181d;
+const HAIR_PIECES = [null, 'rapado', 'corto', 'rizado', 'melena', 'recogido', 'recogido'];
+const HAIR_UNDER_CAP = [null, 'rapado', 'corto', 'rizado', 'melena', 'corto', 'corto'];
+const HAIR_EXTRA = [null, null, null, null, 'melena', 'coleta', 'mono'];
+const HATS = [null, 'gorra', 'visera', 'cinta'];
+const BOTTOMS = ['pantalon', 'falda', 'mallas'];
+const CAP = 1;
+const [WHITE_SLEEVES, STRIPE, SLEEVELESS] = [1, 2, 3];
+
+// Piezas y color de cada una para un aspecto y un color de equipo.
+function outfit(look, team) {
+  const skin = lookColor(look, 'skin');
+  const hair = lookColor(look, 'hairColor');
+  const hat = lookColor(look, 'hatColor');
+  const bottom = lookColor(look, 'bottomColor');
+  const pieces = {
+    piel: skin, ojos: DARK, boca: 0x8c3b33, cejas: hair, blanco: WHITE, camiseta: team, cadera: bottom,
+    [BOTTOMS[look.bottom]]: bottom, zapatilla: lookColor(look, 'shoes'), suela: 0x2b2b2b,
+  };
+  const cut = look.hat === CAP ? HAIR_UNDER_CAP[look.hair] : HAIR_PIECES[look.hair];
+  if (cut) pieces[`pelo_${cut}${look.hat === CAP ? '_gorra' : ''}`] = hair;
+  if (HAIR_EXTRA[look.hair]) pieces[HAIR_EXTRA[look.hair]] = hair;
+  if (HAIR_EXTRA[look.hair] === 'coleta') pieces.goma = hat;
+  if (look.beard) pieces.barba = hair;
+  if (HATS[look.hat]) pieces[HATS[look.hat]] = hat;
+  if (look.hat === CAP) pieces.gorra_boton = hat === WHITE ? DARK : WHITE;
+  if (look.shirt === SLEEVELESS) pieces.hombro = skin;
+  else pieces.manga = look.shirt === WHITE_SLEEVES ? WHITE : team;
+  if (look.shirt === STRIPE) pieces.franja = WHITE;
+  return pieces;
+}
+
+function racket(look) {
+  const face = lookColor(look, 'racket');
+  const dark = face === DARK;
+  return { pala_marco: dark ? 0xe9e9e9 : 0x151515, pala_cara: dark ? 0x23272e : face, pala_puno: WHITE, pala_agujeros: dark ? 0xe9e9e9 : 0x151515 };
+}
+
 let template = null;
+const tint = new THREE.Color();
+
+// Junta piezas del modelo en una geometría, con el color de cada una en sus vértices.
+function assemble(pieces) {
+  const parts = [];
+  for (const [name, hex] of Object.entries(pieces)) {
+    const source = template.pieces[name];
+    if (!source) continue;
+    const g = source.clone();
+    const colors = new Float32Array(g.attributes.position.count * 3);
+    tint.set(hex);
+    for (let i = 0; i < colors.length; i += 3) tint.toArray(colors, i);
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    parts.push(g);
+  }
+  return mergeGeometries(parts);
+}
+
+// Deja el modelo con una malla para el cuerpo y otra para la pala, y guarda las piezas aparte.
+function prepare(gltf) {
+  const pieces = {};
+  const meshes = { body: [], paddle: [] };
+  gltf.scene.traverse((o) => {
+    if (!o.isMesh) return;
+    pieces[o.material.name] = o.geometry;
+    meshes[o.isSkinnedMesh ? 'body' : 'paddle'].push(o);
+  });
+  for (const [kind, [first, ...rest]] of Object.entries(meshes)) {
+    first.name = kind;
+    first.material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: kind === 'body' ? 0.7 : 0.5 });
+    for (const m of rest) m.removeFromParent();
+  }
+  return { scene: gltf.scene, animations: gltf.animations, pieces };
+}
 
 export class PlayerMesh {
   // Carga el modelo una vez antes de crear jugadores. Si falla se usa el muñeco de piezas.
   static async preload() {
     try {
       const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-      template = await loader.loadAsync(MODEL_URL);
+      template = prepare(await loader.loadAsync(MODEL_URL));
     } catch (err) {
       console.warn('No se pudo cargar el modelo del jugador, uso el muñeco simple.', err);
     }
@@ -51,16 +128,17 @@ export class PlayerMesh {
     this.root.add(this.body);
     const model = cloneSkinned(template.scene);
     this.body.add(model);
+    this.meshes = {};
     model.traverse((o) => {
       if (!o.isMesh) return;
+      this.meshes[o.name] = o;
       o.castShadow = true;
       // La malla animada puede salirse de su caja original al golpear; no la recortamos.
       o.frustumCulled = false;
-      if (o.material.name === 'shirt') {
-        o.material = o.material.clone();
-        o.material.color.set(color);
-      }
     });
+    this.team = color;
+    this.dressed = false;
+    this.dress(DEFAULT_LOOK);
     scene.add(this.root);
 
     this.mixer = new THREE.AnimationMixer(model);
@@ -86,6 +164,16 @@ export class PlayerMesh {
     this.phase = 0;
     this.runAmp = 0;
     this.turn = 0;
+  }
+
+  // Pone un aspecto (ver config/look.js). La camiseta lleva el color del equipo.
+  dress(look, team = this.team) {
+    this.team = team;
+    for (const [name, pieces] of [['body', outfit(look, team)], ['paddle', racket(look)]]) {
+      if (this.dressed) this.meshes[name].geometry.dispose();
+      this.meshes[name].geometry = assemble(pieces);
+    }
+    this.dressed = true;
   }
 
   // Gesto al acabar un punto ('celebra', 'puno' o 'lamenta') durante unos segundos, o hasta que vuelva a golpear.
