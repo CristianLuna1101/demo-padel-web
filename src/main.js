@@ -10,7 +10,7 @@ import { BallMesh } from './scene/BallMesh.js';
 import { createBallState, stepBall, resetContacts } from './physics/PhysicsEngine.js';
 import { PlayerMesh } from './scene/PlayerMesh.js';
 import { Impacts, speedOf } from './scene/Impacts.js';
-import { Player, SWING_TIME } from './entities/Player.js';
+import { Player, CHARGE_TIME, SWING_TIME } from './entities/Player.js';
 import { AIController, DIFFICULTY } from './entities/AIController.js';
 import { MirroredAI } from './entities/MirroredAI.js';
 import { TeamCoordinator } from './game/TeamCoordinator.js';
@@ -673,6 +673,7 @@ function showMatchOver() {
   document.getElementById('over-detail').textContent = `${options.doubles ? 'Dobles' : 'Individual'} · IA ${DIFFICULTY[ai.level].label} · ${rulesText(sc)}`;
   showStats(match.stats);
   offerHarder(won);
+  document.getElementById('find-again').hidden = true;
   setAppState('over');
 }
 
@@ -687,7 +688,12 @@ export const ACTIONS = {
     if (online) leaveOnline();
     setAppState('menu');
   },
-  online: () => lobby.open(),
+  online: () => (lobby.search.active ? lobby.find() : lobby.open()),
+  findAgain: () => {
+    online = null;
+    setOnlineLook(null);
+    lobby.find();
+  },
   drills: showDrills,
   sound: toggleSound,
 };
@@ -704,6 +710,13 @@ const lobby = new OnlineLobby({
     setAppState('menu');
   },
   getOptions: () => options,
+  // Ha aparecido un rival mientras se jugaba contra la IA o se miraba el menú.
+  onFound: () => {
+    impacts.chime();
+    if (appState === 'playing') togglePause();
+  },
+  onNotice: showNotice,
+  playMeanwhile: startMatch,
 });
 
 // Colores, nombres del marcador y mallas según tu puesto (null = partido contra la IA).
@@ -835,6 +848,7 @@ function showOnlineOver(m) {
     `Online · ${d ? '2 contra 2' : '1 contra 1'} · ${rulesText(m)}`;
   showStats(m.stats);
   offerHarder(false);
+  document.getElementById('find-again').hidden = !lobby.room?.quick;
   setAppState('over');
 }
 
@@ -881,6 +895,8 @@ function onlineFrame(dt, now) {
 
   for (const e of v.takeEvents()) {
     if (e.rel === 'me') touch.buzz();
+    // La pala ha salido sola con el botón pulsado (salvo que ya sea una pulsación nueva).
+    if (e.rel === 'me' && e.auto && input.isCharging && player.charge * CHARGE_TIME > online.net.rtt) player.swingAlone();
     hitFx(v.ballDisplay, speedOf(v.ball.vel), e.shot);
   }
   for (const f of v.takeImpacts()) {

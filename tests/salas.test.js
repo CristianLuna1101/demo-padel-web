@@ -2,26 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Room, rooms } from '../server/Room.js';
 import { OnlineMatch, TICK } from '../server/OnlineMatch.js';
-import { repeatableRandom } from './ayuda.js';
+import { FakeSocket, repeatableRandom, wait } from './ayuda.js';
 
 // Salas del modo online con conexiones simuladas y el reloj adelantado, sin red.
-let clockShift = 0;
-const realNow = Date.now;
-Date.now = () => realNow() + clockShift;
-const wait = (seconds) => (clockShift += seconds * 1000);
-
-// Guarda el último mensaje de cada tipo que le manda el servidor: ws.lobby, ws.start, ws.wait...
-class FakeSocket {
-  OPEN = 1;
-  readyState = 1;
-  send(data) {
-    const msg = JSON.parse(data);
-    this[msg.t] = msg;
-  }
-  close() {
-    this.readyState = 3;
-  }
-}
 
 function newRoom(people, config, options = {}) {
   const sockets = Array.from({ length: people }, () => new FakeSocket());
@@ -180,4 +163,35 @@ test('da igual que los controles lleguen uno a uno o a ráfagas', () => {
   const steady = travelled(1);
   assert.ok(Math.abs(steady - 5) < 0.01, `${steady} m en un segundo`);
   for (const burst of [4, 12]) assert.ok(Math.abs(travelled(burst) - steady) < 0.01, `ráfagas de ${burst}`);
+});
+
+test('nadie corre más por mandar más controles', () => {
+  const m = new OnlineMatch({});
+  m.match.state = 'RALLY';
+  const { pos } = m.members.p0;
+  let run = 0;
+  for (let i = 1; i <= 180; i++) {
+    const { x } = pos;
+    // Diez veces más movimiento del que toca, siempre de un lado a otro.
+    for (let k = 0; k < 10; k++) m.pushInput('p0', input({ s: i * 10 + k, mx: Math.floor(i / 40) % 2 ? 1 : -1 }));
+    m.step();
+    run += Math.abs(pos.x - x);
+  }
+  assert.ok(run <= 5 * (3 + 0.5) + 0.01, `${run} m en 3 segundos`);
+  assert.ok(m.state.p0.queue.length < 20, 'sin retardo acumulado');
+});
+
+test('contra un desconocido, quien no toca nada deja la partida', () => {
+  const [room, ana, beto] = newRoom(2, null, { quick: true });
+  room.start();
+  room.match.tick = 44 / TICK;
+  room.check();
+  assert.equal(ana.left, undefined);
+  room.input(ana.member, input({ mx: 1 }));
+  room.match.step();
+  room.match.tick = 50 / TICK;
+  room.check();
+  assert.match(beto.left.msg, /Has estado fuera/);
+  assert.match(ana.left.msg, /Beto no ha vuelto/);
+  assert.equal(rooms.size, 0);
 });

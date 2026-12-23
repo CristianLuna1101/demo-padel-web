@@ -1,9 +1,11 @@
 import { NetClient, resolveServerUrls, blockedFallbackUrl } from './NetClient.js';
+import { RivalSearch } from './RivalSearch.js';
 import { FORMATS, DEUCE_RULES } from '../game/Scoring.js';
 
 // Pantallas del modo online: carga del servidor, crear o unirse a una sala y avisos.
 const TIPS = [
   'Mantén el clic para cargar potencia y suéltalo justo cuando llegue la bola.',
+  'Si no sueltas a tiempo, la pala sale sola en el último momento, pero le darás peor.',
   'Clic derecho: globo · Shift + clic: dejada · Q + clic: contrapared.',
   'Con la bola alta: carga corta para bandeja, larga para remate.',
   'Cuando la bola sale por la puerta puedes salir a por ella.',
@@ -64,8 +66,9 @@ const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export class OnlineLobby {
-  constructor({ onShow, onStart, onExit, getOptions }) {
+  constructor({ onShow, onStart, onExit, onFound, onNotice, playMeanwhile, getOptions }) {
     this.getOptions = getOptions;
+    this.playMeanwhile = playMeanwhile;
     this.onShow = onShow;
     this.onStart = onStart;
     this.onExit = onExit;
@@ -79,6 +82,12 @@ export class OnlineLobby {
     // Volviendo a tu sitio: 'page' tras un corte, 'load' al abrir el juego.
     this.returning = null;
     this.screen = $('online');
+    this.search = new RivalSearch({
+      watching: () => !this.screen.hidden && !this.screen.querySelector('[data-step="find"]').hidden,
+      onFound,
+      onNotice,
+      onStop: (msg) => (this.search.watching() ? this.#message('Búsqueda parada', msg, true, 'Buscar otra vez') : onNotice(msg)),
+    });
     this.screen.querySelector('[data-online="share"]').hidden = !navigator.share;
     for (const b of this.screen.querySelectorAll('[data-online]')) b.addEventListener('click', () => this.#action(b.dataset.online));
     const input = $('join-code');
@@ -114,7 +123,7 @@ export class OnlineLobby {
   #step(name) {
     for (const s of this.screen.querySelectorAll('[data-step]')) s.hidden = s.dataset.step !== name;
     this.onShow();
-    if (name === 'lobby') setTimeout(() => $('join-code').focus(), 0);
+    this.search.refresh();
   }
 
   #action(a) {
@@ -122,6 +131,15 @@ export class OnlineLobby {
       this.#status('lobby-status', 'Creando sala…');
       const { deuce, format, level } = this.getOptions();
       return this.net?.send({ t: 'create', deuce, format, golden: deuce !== 'advantage', level, name: this.name.trim() });
+    }
+    if (a === 'find') return this.find();
+    if (a === 'find-ai') {
+      this.playMeanwhile();
+      return this.search.refresh();
+    }
+    if (a === 'unfind') {
+      this.search.stop();
+      return this.#lobby();
     }
     if (a === 'mode-1v1' || a === 'mode-2v2') return this.net?.send({ t: 'config', mode: a.slice(5) });
     if (a === 'bots') return this.net?.send({ t: 'config', bots: !this.room?.bots });
@@ -134,6 +152,21 @@ export class OnlineLobby {
     if (a === 'copy') return this.#copyLink();
     if (a === 'retry') return this.retry?.();
     if (a === 'cancel') return this.exit();
+  }
+
+  #lobby() {
+    this.#step('lobby');
+    this.#status('lobby-status', '');
+  }
+
+  // Buscar rival, o volver a la pantalla de búsqueda si ya se estaba buscando.
+  find() {
+    if (!this.search.active) {
+      this.#leftRoom();
+      this.retry = () => this.find();
+      this.search.start(this.net, this.name.trim());
+    }
+    this.#step('find');
   }
 
   #join(code) {
@@ -210,13 +243,10 @@ export class OnlineLobby {
     if (this.net !== net) return;
     $('wake-step-2').className = 'done';
     $('wake-fill').style.width = '100%';
+    this.#lobby();
     if (joinCode) {
-      this.#step('lobby');
       $('join-code').value = joinCode;
       this.#join(joinCode);
-    } else {
-      this.#step('lobby');
-      this.#status('lobby-status', '');
     }
   }
 
@@ -271,10 +301,7 @@ export class OnlineLobby {
     this.room = null;
     this.inMatch = false;
     this.returning = null;
-    this.retry = () => {
-      this.#step('lobby');
-      this.#status('lobby-status', '');
-    };
+    this.retry = () => this.#lobby();
   }
 
   #save() {
@@ -307,18 +334,22 @@ export class OnlineLobby {
       if (this.room) this.#status('waiting-status', m.msg);
     });
     net.on('start', (m) => {
+      this.search.stop();
       this.inMatch = true;
       this.seat = m.you;
       this.#save();
       this.onStart(m.you, net, m);
     });
     net.on('left', (m) => {
+      const quick = this.room?.quick;
       this.#leftRoom();
-      this.#message(m.title ?? 'Partida terminada', m.msg, true, 'Otra sala');
+      if (quick) this.retry = () => this.find();
+      this.#message(m.title ?? 'Partida terminada', m.msg, true, quick ? 'Buscar otro rival' : 'Otra sala');
     });
     net.on('close', () => {
       if (this.net !== net) return;
       if (this.code) return this.#comeBack(net, this.returning ?? 'page');
+      if (this.search.active) return this.search.reconnect();
       this.retry = () => this.open();
       this.#message('Conexión perdida', 'Se ha cortado la conexión con el servidor.', true);
     });
@@ -331,7 +362,7 @@ export class OnlineLobby {
     this.key = m.key;
     this.seat = m.you;
     this.returning = null;
-    if (m.playing) return;
+    if (m.playing || m.quick) return;
     this.#save();
     $('room-code').textContent = m.code;
     $('room-title').textContent = m.host ? 'Sala creada' : 'Estás en la sala';
@@ -384,6 +415,7 @@ export class OnlineLobby {
 
   close() {
     if (this.code) saveSeat(null);
+    this.search.stop();
     this.net?.close();
     this.net = null;
     this.seat = null;

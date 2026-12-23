@@ -1,11 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { validDeuce, validFormat } from '../src/game/Scoring.js';
 import { OnlineMatch, TICK, SEATS } from './OnlineMatch.js';
+import { cleanName, shorten } from './names.js';
 import { send } from './send.js';
 
 // Salas del modo online: quién ocupa cada puesto, el partido y qué pasa cuando a alguien se le corta la conexión.
 const SNAPSHOT_EVERY = 2;
 const LOOP_MS = 4;
+// Si el servidor se atasca, como mucho recupera este tiempo (s) de golpe.
+const MAX_CATCH_UP = TICK * 6;
 const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const ROOM_IDLE_MS = 30 * 60 * 1000;
 // Jugando, si no llegan los controles de alguien en este tiempo es que no está (sin cobertura, móvil bloqueado...).
@@ -14,6 +17,9 @@ const AWAY_MS = Number(process.env.AWAY_MS) || 5000;
 // más: lo normal es haber salido del juego para mandar el enlace a los amigos.
 const KEEP_MS = Number(process.env.KEEP_MS) || 2 * 60 * 1000;
 const KEEP_ALONE_MS = KEEP_MS * 5;
+// Contra un desconocido se espera menos, y si alguien lleva este tiempo sin tocar nada se acaba la partida.
+const KEEP_QUICK_MS = KEEP_MS / 3;
+const IDLE_MS = Number(process.env.IDLE_MS) || 45000;
 // A partir de aquí, cada sala nueva cierra la más antigua que se haya quedado sin nadie.
 const MAX_ROOMS = 500;
 // Orden en que se sientan los que entran: primero el equipo contrario al anfitrión, luego su compañero.
@@ -29,14 +35,6 @@ function newCode() {
     if (!rooms.has(code)) return code;
   }
   throw new Error('Sin códigos libres');
-}
-
-// Nombre elegido por el jugador: sin caracteres de control, espacios simples y como mucho NAME_MAX letras.
-const NAME_MAX = 16;
-function cleanName(v) {
-  if (typeof v !== 'string') return '';
-  return [...v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, '').replace(/\s+/g, ' ').trim()]
-    .slice(0, NAME_MAX).join('').trim();
 }
 
 // Persona de una sala. Si se le corta la conexión recupera su sitio con su clave, que solo conoce su navegador.
@@ -66,8 +64,10 @@ class Member {
 
 // Sala: hasta 4 personas (2 contra 2) o 2 (1 contra 1). El anfitrión elige modo, bots, duración y cuándo empezar.
 export class Room {
-  constructor(ws, { deuce, format, level, name }) {
+  constructor(ws, { deuce, format, level, name, quick = false }) {
     this.code = newCode();
+    // Partido rápido contra alguien de la cola (ver Queue.js).
+    this.quick = quick;
     this.deuce = deuce;
     this.format = format;
     this.level = level;
@@ -135,7 +135,7 @@ export class Room {
       t: 'lobby', code: this.code, key: member.key, mode: this.mode, bots: this.bots, seats, you: this.seatOf(member),
       deuce: this.deuce, format: this.format,
       off: MODE_SEATS[this.mode].filter((s) => this.seats[s]?.away),
-      host: member === this.host, canStart: this.canStart, wait: this.waitText, playing: !!this.match,
+      host: member === this.host, canStart: this.canStart, wait: this.waitText, playing: !!this.match, quick: this.quick,
     });
   }
 
@@ -171,7 +171,7 @@ export class Room {
     if (!name || /^bot( \d+)?$/i.test(name)) name = member.name || `Jugador ${this.nextName++}`;
     const taken = (n) => this.members.some((m) => m !== member && m.name.toLowerCase() === n.toLowerCase());
     let unique = name;
-    for (let i = 2; taken(unique); i++) unique = `${[...name].slice(0, NAME_MAX - 1 - String(i).length).join('')} ${i}`;
+    for (let i = 2; taken(unique); i++) unique = shorten(name, String(i));
     member.name = unique;
   }
 
@@ -244,8 +244,12 @@ export class Room {
     let acc = 0;
     this.timer = setInterval(() => {
       const now = performance.now();
-      acc = this.paused ? 0 : Math.min(acc + (now - last) / 1000, TICK * 6);
+      acc = this.paused ? 0 : acc + (now - last) / 1000;
       last = now;
+      if (acc > MAX_CATCH_UP) {
+        this.match.addTime(acc - MAX_CATCH_UP);
+        acc = MAX_CATCH_UP;
+      }
       try {
         while (acc >= TICK) {
           acc -= TICK;
@@ -370,7 +374,7 @@ export class Room {
     }
     this.paused = stop;
     if (!stop || !single) return;
-    const left = Math.max(0, Math.ceil((lost[0].lostAt + KEEP_MS - Date.now()) / 1000));
+    const left = Math.max(0, Math.ceil((lost[0].lostAt + this.keepMs - Date.now()) / 1000));
     for (const m of this.present) send(m.ws, { t: 'wait', name: lost[0].name, left });
   }
 
@@ -379,16 +383,24 @@ export class Room {
     const now = Date.now();
     if (this.match) {
       for (const m of this.members) if (!m.away && now - m.inputAt > AWAY_MS) this.#gone(m);
+      if (this.quick && !this.paused && !this.isOver) {
+        const idle = this.members.find((m) => this.match.idleTime(this.seatOf(m)) * 1000 > IDLE_MS);
+        if (idle) return this.leave(idle, true);
+      }
     } else if (now - this.created > ROOM_IDLE_MS) {
       return this.close('La sala se ha cerrado porque llevaba mucho tiempo sin empezar.');
     }
     for (const m of this.members) if (m.away && now > this.#keepUntil(m)) this.leave(m, true);
   }
 
+  get keepMs() {
+    return this.quick ? KEEP_QUICK_MS : KEEP_MS;
+  }
+
   #keepUntil(member) {
     const alone = !this.present.length;
     if (!this.match) return alone ? member.lostAt + KEEP_ALONE_MS : Math.max(member.lostAt, this.joinedAt) + KEEP_MS;
-    return this.mode === '1v1' || alone ? member.lostAt + KEEP_MS : Infinity;
+    return this.mode === '1v1' || alone ? member.lostAt + this.keepMs : Infinity;
   }
 
   // Alguien sale de la sala, o se le acaba el tiempo para volver. En 1 contra 1 termina la partida; en dobles
@@ -403,7 +415,8 @@ export class Room {
     this.seats[seat] = null;
     this.rematch.delete(member);
     if (!this.humans || (this.match && this.mode === '1v1')) {
-      return this.close(expired ? `${member.name} no ha vuelto a la partida.` : `${member.name} ha abandonado la partida.`);
+      const win = this.quick && !this.isOver ? ' ¡Has ganado!' : '';
+      return this.close(`${member.name} ${expired ? 'no ha vuelto a' : 'ha abandonado'} la partida.${win}`);
     }
     const newHost = member === this.host;
     if (newHost) this.host = this.present[0] ?? this.members[0];

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { COURT } from '../src/config/constants.js';
 import { createBallState, stepBall } from '../src/physics/PhysicsEngine.js';
 import { planMiss, planShot, resolveShotType } from '../src/game/ShotPlanner.js';
+import { Player } from '../src/entities/Player.js';
 import { DT, firstBounce, repeatableRandom } from './ayuda.js';
 
 const between = (a, b) => a + Math.random() * (b - a);
@@ -63,4 +64,44 @@ test('la bola nunca atraviesa la red ni el cristal del fondo', () => {
       prev = { ...p };
     }
   }
+});
+
+// Bola del rival a un jugador quieto con el botón pulsado. Devuelve cuándo y dónde la golpea (null: no la toca).
+function holdButton(at, type, target, power, input = {}) {
+  const player = new Player();
+  Object.assign(player.pos, at);
+  const ball = createBallState();
+  Object.assign(ball.pos, { x: 0, y: 1, z: -6 });
+  const shot = planShot(type, ball.pos, target, power, -1);
+  Object.assign(ball, { vel: { ...shot.vel }, spin: shot.spin, lastHitBy: 'ai', active: true });
+  const keys = { moveX: 0, moveZ: 0, aimX: 0, aimZ: -7, hitType: 'flat', isCharging: true, releaseHit: false, blockHit: false, ...input };
+  while (ball.active && ball.bounces < 2 && (ball.bounces || !ball.walls)) {
+    const { walls, bounces } = ball;
+    if (player.update(DT, keys, ball)) return { player, ball, keys, walls, bounces };
+    stepBall(ball, DT);
+  }
+  return null;
+}
+
+test('con el botón pulsado, si la bola se escapa la pala sale sola; si va a volver del cristal, espera', () => {
+  repeatableRandom(7);
+  const passing = holdButton({ x: -0.8, z: 5 }, 'soft', { x: 0, z: 3 }, 0.6);
+  assert.equal(passing.walls, 0);
+  assert.ok(passing.ball.pos.z > 5.5, 'espera hasta el último momento');
+  assert.ok(holdButton({ x: -0.6, z: 4 }, 'drop', { x: 0, z: 2 }, 0.5), 'una dejada que va a dar el segundo bote');
+  assert.equal(holdButton({ x: -0.8, z: 2 }, 'flat', { x: 0, z: 7 }, 0.3).bounces, 0, 'en la red, de volea');
+  assert.equal(holdButton({ x: -0.8, z: 7.5 }, 'flat', { x: 0, z: 6 }, 0.6).walls, 1, 'la que vuelve del cristal');
+  assert.equal(holdButton({ x: -0.8, z: 6 }, 'flat', { x: 0, z: 14 }, 0.9), null, 'la que se va fuera se deja pasar');
+  assert.equal(holdButton({ x: -0.8, z: 5 }, 'soft', { x: 0, z: 3 }, 0.6, { isCharging: false }), null, 'sin pulsar nada no golpea');
+});
+
+test('tras un golpe de última hora hay que soltar el botón para preparar otro', () => {
+  repeatableRandom(8);
+  const { player, ball, keys } = holdButton({ x: -0.8, z: 5 }, 'soft', { x: 0, z: 3 }, 0.6);
+  for (let i = 0; i < 30; i++) player.update(DT, keys, ball);
+  assert.equal(player.charge, 0);
+  player.update(DT, { ...keys, isCharging: false, releaseHit: true }, ball);
+  assert.equal(player.pending, null, 'soltarlo no da otro golpe');
+  player.update(DT, keys, ball);
+  assert.ok(player.charge > 0);
 });

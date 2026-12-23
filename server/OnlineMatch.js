@@ -16,7 +16,7 @@ const HIT_TYPES = new Set(['flat', 'lob', 'drop', 'contrapared']);
 const AIM = { X: 8, Z_MIN: -12.5, Z_MAX: -0.5 };
 const MAX_MSG_DT = 0.05;
 // Tiempo de movimiento que se acepta por adelantado (los mensajes llegan a ráfagas).
-const TIME_BANK_MAX = 0.3;
+const TIME_BANK_MAX = 0.5;
 const CHARGE_TOLERANCE = 0.2;
 const QUEUE_MAX = 240;
 const QUEUE_CATCH_UP = 20;
@@ -64,7 +64,7 @@ export class OnlineMatch {
   }
 
   #resetSeat(seat) {
-    this.state[seat] = { input: emptyInput(), queue: [], bank: TIME_BANK_MAX, ack: 0, release: null, serve: null };
+    this.state[seat] = { input: emptyInput(), queue: [], bank: TIME_BANK_MAX, ack: 0, release: null, serve: null, busyAt: this.tick ?? 0, aim: null };
     if (this.doubles) this.members[seat].homeLane = HOME_LANE[seat];
   }
 
@@ -111,6 +111,16 @@ export class OnlineMatch {
     this.#resetSeat(seat);
   }
 
+  // Tiempo (s) que lleva una persona sin tocar nada.
+  idleTime(seat) {
+    return this.isBot(seat) ? 0 : (this.tick - this.state[seat].busyAt) * TICK;
+  }
+
+  // Tiempo de verdad que el servidor no ha podido simular (iba lento): se puede recuperar moviéndose.
+  addTime(seconds) {
+    for (const st of Object.values(this.state)) st.bank = Math.min(TIME_BANK_MAX, st.bank + seconds);
+  }
+
   replayPoint() {
     return this.match.replayPoint(this.ball, this.teams);
   }
@@ -144,17 +154,22 @@ export class OnlineMatch {
     while (q.length) {
       const msg = q[0];
       const dt = clamp(msg.d, 0, MAX_MSG_DT);
-      // Si se acumulan muchos mensajes (servidor lento) se procesan igual para no meter retardo.
+      // Si se acumulan muchos mensajes se atienden igual, para no meter retardo, pero sin regalar movimiento:
+      // nadie puede correr más tiempo del que ha pasado.
       if (dt > st.bank && q.length < QUEUE_CATCH_UP) break;
       q.shift();
-      st.bank -= dt;
+      const step = Math.min(dt, st.bank);
+      st.bank -= step;
       input.moveX = clamp(msg.mx, -1, 1);
       input.moveZ = clamp(msg.mz, -1, 1);
       input.aimX = clamp(msg.ax, -AIM.X, AIM.X);
       input.aimZ = clamp(msg.az, AIM.Z_MIN, AIM.Z_MAX);
       input.isCharging = !!msg.ch;
       if (HIT_TYPES.has(msg.ht)) input.hitType = msg.ht;
-      if (!serving) p.move(dt, input);
+      if (!serving) p.move(step, input);
+      const aim = `${input.aimX} ${input.aimZ}`;
+      if (input.moveX || input.moveZ || input.isCharging || msg.rel || aim !== st.aim) st.busyAt = this.tick;
+      st.aim = aim;
       if (msg.rel && HIT_TYPES.has(msg.ht)) st.release = { hitType: msg.ht, charge: clamp(msg.cv, 0, 1) };
       if (Number.isInteger(msg.s)) st.ack = msg.s;
     }
@@ -203,7 +218,7 @@ export class OnlineMatch {
       else if (!someoneHit) hit = p.update(TICK, ball, midpoint(teams[team === 'player' ? 'ai' : 'player']), !block[team]);
       if (hit) {
         teamHit[team] = true;
-        this.events.push({ seat, shot: p.lastShot, miss: p.human ? p.lastMiss : null });
+        this.events.push({ seat, shot: p.lastShot, miss: p.human ? p.lastMiss : null, auto: !!p.spent });
       }
     }
     const physEvents = stepBall(ball, TICK);

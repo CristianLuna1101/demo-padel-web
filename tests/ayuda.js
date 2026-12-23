@@ -37,3 +37,22 @@ export function firstBounce(createBall, from, vel, spin = null) {
   }
   return null;
 }
+
+// Adelanta el reloj del servidor: las salas y la cola miran la hora, no el tiempo que pasa.
+let clockShift = 0;
+const realNow = Date.now;
+Date.now = () => realNow() + clockShift;
+export const wait = (seconds) => (clockShift += seconds * 1000);
+
+// Conexión simulada. Guarda el último mensaje de cada tipo que le manda el servidor: ws.lobby, ws.start, ws.wait...
+export class FakeSocket {
+  OPEN = 1;
+  readyState = 1;
+  send(data) {
+    const msg = JSON.parse(data);
+    this[msg.t] = msg;
+  }
+  close() {
+    this.readyState = 3;
+  }
+}

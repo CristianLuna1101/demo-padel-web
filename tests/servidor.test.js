@@ -131,10 +131,33 @@ test('una partida online de principio a fin por la red: sala, saque, corte y vue
   beto2.ws.terminate();
 });
 
+test('buscar rival por la red: se encuentran, dicen que sí y empieza el partido', async () => {
+  const [ana, beto] = [new Client(), new Client()];
+  await Promise.all([ana.open, beto.open]);
+  const finding = ana.next('finding');
+  ana.send({ t: 'find', name: 'Ana' });
+  assert.equal((await finding).waiting, 1);
+  assert.equal((await (await get('/estado')).json()).searching, 1);
+  const found = [ana.next('found'), beto.next('found')];
+  beto.send({ t: 'find', name: 'Beto' });
+  assert.deepEqual((await Promise.all(found)).map((m) => m.name), ['Beto', 'Ana']);
+  const starts = [ana.next('start'), beto.next('start')];
+  for (const c of [ana, beto]) c.send({ t: 'answer', yes: true });
+  assert.equal((await Promise.all(starts))[0].mode, '1v1');
+  const left = beto.next('left');
+  ana.send({ t: 'leave' });
+  assert.match((await left).msg, /Ana ha abandonado/);
+  const alone = beto.next('finding');
+  beto.send({ t: 'find', name: 'Beto' });
+  await alone;
+  ana.ws.terminate();
+  beto.ws.terminate();
+});
+
 test('los mensajes sin sentido no afectan a nadie', async () => {
   const client = new Client();
   await client.open;
-  for (const msg of ['', '{', 'null', '[]', '{"t":5}', '{"t":"join"}', '{"t":"in"}', '{"t":"serve","p":{}}', '{"t":"config","mode":"x"}', '{"t":"create","format":{},"deuce":[],"name":{}}', '{"t":"start"}', '{"t":"rematch"}', '{"t":"switch"}']) client.send(msg);
+  for (const msg of ['', '{', 'null', '[]', '{"t":5}', '{"t":"join"}', '{"t":"in"}', '{"t":"serve","p":{}}', '{"t":"config","mode":"x"}', '{"t":"create","format":{},"deuce":[],"name":{}}', '{"t":"start"}', '{"t":"rematch"}', '{"t":"switch"}', '{"t":"answer"}', '{"t":"unfind"}', '{"t":"find","name":{}}', '{"t":"answer","yes":[]}']) client.send(msg);
   const pong = client.next('pong');
   client.send({ t: 'ping', c: 1 });
   assert.equal((await pong).c, 1);

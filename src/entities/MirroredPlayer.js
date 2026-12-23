@@ -20,6 +20,7 @@ export class MirroredPlayer {
   get shotType() { return this.inner.shotType; }
   get lastShot() { return this.inner.lastShot; }
   get lastMiss() { return this.inner.lastMiss; }
+  get spent() { return this.inner.spent; }
 
   move(dt, input) {
     this.inner.move(dt, input);

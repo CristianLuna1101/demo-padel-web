@@ -1,15 +1,18 @@
 import { PLAYER, COURT } from '../config/constants.js';
-import { resetContacts } from '../physics/PhysicsEngine.js';
+import { predictTrajectory, resetContacts } from '../physics/PhysicsEngine.js';
 import { planShot, planOutsideReturn, planExitShot, planMiss, resolveShotType } from '../game/ShotPlanner.js';
 import { constrainMove, doorMagnet, canReachAcross, isHittableBy } from '../game/CourtBounds.js';
 
 const Z_RANGE = [0.6, 9.6];
-const REACH = { H: 1.3, Y_MIN: 0.08, Y_MAX: 2.75, SWEET_H: 0.75, SWEET_BAND: 0.3 };
-const CHARGE_TIME = 0.7;
+const REACH = { H: 1.45, Y_MIN: 0.08, Y_MAX: 2.75, SWEET_H: 0.75, SWEET_BAND: 0.3 };
+export const CHARGE_TIME = 0.7;
 const CHARGE_MOVE_SLOW = 0.8;
 const HIT_WINDOW = 0.14;
-// Ayuda del nivel Fácil: se llega un poco más lejos y se perdona soltar algo pronto.
-const ASSIST = { REACH: 0.2, WINDOW: 0.12 };
+// Ayuda del nivel Fácil: se llega un poco más lejos, se perdona soltar algo pronto y se falla la mitad.
+const ASSIST = { REACH: 0.2, WINDOW: 0.12, RISK: 0.5 };
+// Última ocasión: con el botón pulsado, si la bola se escapa la pala sale sola. Se espera si va a volver tras una pared
+// con altura y tiempo de sobra (s) a donde se puede llegar (RUN, m/s).
+const LAST_CHANCE = { HORIZON: 2.5, DT: 1 / 60, RUN: 2.4, REBOUND_Y: 0.45, REBOUND_TIME: 0.13 };
 const SCATTER = 1.2;
 // Riesgo de fallo (red o fuera) de cada golpe: base por tipo + mal contacto + exceso de carga + bola baja + apuntar a la línea.
 const MISS_BASE = { flat: 0.02, lob: 0.03, drop: 0.07, bandeja: 0.03, remate: 0.06, kill: 0.12, contrapared: 0.1 };
@@ -40,6 +43,8 @@ export class Player {
     this.shotSide = 'forehand';
     this.shotType = 'flat';
     this.pending = null;
+    // Ya se ha golpeado sin soltar el botón: hasta soltarlo no cuenta.
+    this.spent = false;
     this.lastShot = null;
     this.lastQuality = 1;
     this.lastMiss = null;
@@ -71,10 +76,40 @@ export class Player {
     return { chance, reason };
   }
 
+  get reach() {
+    return REACH.H + (this.assist ? ASSIST.REACH : 0);
+  }
+
   inReach(ball) {
     if (!ball.active || ball.lastHitBy === 'player' || !isHittableBy(ball, 1) || !canReachAcross(this.pos.x, ball)) return false;
     const h = Math.hypot(ball.pos.x - this.pos.x, ball.pos.z - this.pos.z);
-    return h <= REACH.H + (this.assist ? ASSIST.REACH : 0) && ball.pos.y >= REACH.Y_MIN && ball.pos.y <= REACH.Y_MAX;
+    return h <= this.reach && ball.pos.y >= REACH.Y_MIN && ball.pos.y <= REACH.Y_MAX;
+  }
+
+  // ¿Se escapa ya la bola y no habrá otra ocasión de darle antes de perder el punto?
+  #isLastChance(ball, dt) {
+    if (!this.inReach(ball)) return false;
+    const dist = (p) => Math.hypot(p.x - this.pos.x, p.z - this.pos.z);
+    const { pos, vel } = ball;
+    const next = { x: pos.x + vel.x * dt, z: pos.z + vel.z * dt };
+    const dying = ball.bounces > 0 && pos.y + vel.y * dt < REACH.Y_MIN;
+    if (!dying && dist(next) <= this.reach) return false;
+    let rebound = 0;
+    for (const s of predictTrajectory(ball, LAST_CHANCE.HORIZON, LAST_CHANCE.DT)) {
+      // Va directa al cristal o fuera: mejor dejarla pasar.
+      if (s.bounces === 0 && (!s.active || s.walls > ball.walls)) return false;
+      if (!s.active || s.bounces > 1) return true;
+      if (s.walls === ball.walls || s.y < LAST_CHANCE.REBOUND_Y || s.y > REACH.Y_MAX || dist(s) > this.reach + LAST_CHANCE.RUN * s.t) continue;
+      if ((rebound += LAST_CHANCE.DT) >= LAST_CHANCE.REBOUND_TIME) return false;
+    }
+    return true;
+  }
+
+  // La pala sale sola: lo que siga pulsado ya no cuenta.
+  swingAlone() {
+    this.charge = 0;
+    this.swingTimer = SWING_TIME;
+    this.spent = true;
   }
 
   // Solo el desplazamiento: es determinista, así que el online lo repite igual en el navegador y en el servidor.
@@ -97,16 +132,23 @@ export class Player {
       const ballLeft = ball.pos.x < this.pos.x;
       this.shotSide = ballLeft ? 'backhand' : 'forehand';
     }
-    if (input.isCharging) {
+    const charging = input.isCharging && !this.spent;
+    const release = input.releaseHit && !this.spent;
+    if (!input.isCharging || input.releaseHit) this.spent = false;
+    if (charging) {
       this.charge = Math.min(1, this.charge + dt / CHARGE_TIME);
       this.shotType = resolveShotType(input.hitType, ball.pos.y, this.charge, this.pos.z);
     }
 
-    if (input.releaseHit) {
+    if (release) {
       this.pending = { hitType: input.hitType, charge: this.charge, timer: HIT_WINDOW + (this.assist ? ASSIST.WINDOW : 0) };
       this.shotType = resolveShotType(input.hitType, ball.pos.y, this.charge, this.pos.z);
       this.charge = 0;
       this.swingTimer = SWING_TIME;
+    }
+    if (charging && !this.pending && !input.blockHit && this.#isLastChance(ball, dt)) {
+      this.pending = { hitType: input.hitType, charge: this.charge, timer: 0 };
+      this.swingAlone();
     }
     if (!this.pending) return false;
 
@@ -131,7 +173,8 @@ export class Player {
     const power = charge * (0.85 + 0.15 * quality);
     const outside = planOutsideReturn(from, aim, power, 1, type);
     const risk = Player.missRisk(type, quality, charge, from.y, courtAim({ x: input.aimX, z: input.aimZ }));
-    const miss = !outside && Math.random() < risk.chance ? (Math.random() < MISS_NET_SHARE[type] ? 'net' : 'out') : null;
+    const chance = risk.chance * (this.assist ? ASSIST.RISK : 1);
+    const miss = !outside && Math.random() < chance ? (Math.random() < MISS_NET_SHARE[type] ? 'net' : 'out') : null;
     const exitShot = !outside && !miss ? planExitShot(type, from, rawAim, power, 1) : null;
     const shot = outside ?? exitShot ?? (miss ? planMiss(miss, type, from, aim, power, 1) : planShot(type, from, aim, power, 1));
 

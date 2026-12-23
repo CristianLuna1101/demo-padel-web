@@ -115,7 +115,8 @@
     .fs-btn .fs-off, .fs-btn.on .fs-on, .panel button.fs-btn[hidden] { display: none; }
     .fs-btn.on .fs-off { display: inline; }
     /* Aviso emergente de iPhone: Safari no tiene pantalla completa, se juega desde la pantalla de inicio. */
-    .screen.ios-tip { z-index: 20; background: rgba(13, 17, 23, 0.75); }
+    .screen.ios-tip, .screen.top { z-index: 20; background: rgba(13, 17, 23, 0.75); }
+    .screen.top { background: rgba(13, 17, 23, 0.93); }
     .ios-tip .panel { max-width: 360px; min-width: 0; padding: 20px 22px; text-align: left; }
     .ios-tip h1 { font-size: 20px; text-align: center; }
     .ios-tip ol { margin: 12px 0 0; padding-left: 22px; font-size: 14px; line-height: 1.5; color: #c9d1d9; }
@@ -146,6 +147,12 @@
     .panel button.primary:disabled { background: rgba(255, 107, 117, 0.35); }
     .online-panel .name-field { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 6px 0 12px; font-size: 15px; opacity: 0.9; }
     .online-panel .name-field input { width: 12ch; font-size: 18px; letter-spacing: normal; text-transform: none; text-align: left; }
+    .online-panel .join { margin-top: 10px; align-items: stretch; }
+    .panel .stack[hidden] { display: none; }
+    /* Se sigue buscando rival mientras se hace otra cosa. */
+    #searching { position: fixed; top: calc(env(safe-area-inset-top) + 52px); right: calc(env(safe-area-inset-right) + 14px); z-index: 5; padding: 7px 14px; font: 600 13px system-ui, sans-serif; color: #fff; background: rgba(37, 99, 235, 0.85); border: 1px solid #6ea0ff; border-radius: 999px; cursor: pointer; }
+    #searching[hidden] { display: none; }
+    body.touch #searching { top: calc(env(safe-area-inset-top) + 66px); right: calc(env(safe-area-inset-right) + 12px); }
     .name-tag { position: absolute; left: 0; top: 0; padding: 2px 8px; border-radius: 6px; font-size: 13px; font-weight: 600; white-space: nowrap; pointer-events: none; background: rgba(13, 17, 23, 0.6); will-change: transform; }
     .name-tag.red { color: #ff8a92; }
     .name-tag.blue { color: #7fb0ff; }
@@ -251,6 +258,7 @@
       .online-panel { width: auto; }
       .online-panel section { width: 380px; }
       .online-panel section[data-step="waiting"] { width: min(700px, 84vw); }
+      .online-panel section[data-step="lobby"] { width: min(600px, 84vw); }
       .room { display: flex; gap: 22px; align-items: center; }
       .room > div { flex: 1; min-width: 0; }
       .room > div:last-child { flex: 1.25; }
@@ -311,6 +319,7 @@
   <link rel="modulepreload" href="src/input/TouchControls.js">
   <link rel="modulepreload" href="src/net/OnlineLobby.js">
   <link rel="modulepreload" href="src/net/NetClient.js">
+  <link rel="modulepreload" href="src/net/RivalSearch.js">
   <link rel="modulepreload" href="src/net/OnlineView.js">
   <!-- Fin de los módulos -->
 </head>
@@ -425,13 +434,30 @@
         </section>
         <section data-step="lobby" hidden>
           <h1>Jugar online</h1>
-          <p>1 contra 1 o 2 contra 2 con tus amigos</p>
-          <label class="name-field">Tu nombre <input class="player-name" maxlength="16" placeholder="Jugador" autocomplete="nickname" spellcheck="false"></label>
-          <button class="primary" data-online="create">Crear sala</button>
-          <h2>O únete con su código</h2>
-          <div class="row"><input id="join-code" maxlength="4" placeholder="ABCD" autocomplete="off" spellcheck="false"><button data-online="join">Unirse</button></div>
+          <div class="room">
+            <div>
+              <label class="name-field">Tu nombre <input class="player-name" maxlength="16" placeholder="Jugador" autocomplete="nickname" spellcheck="false"></label>
+              <button class="primary" data-online="find">Buscar rival</button>
+              <p class="hint">1 contra 1, a un partido corto</p>
+            </div>
+            <div>
+              <h2>Con tus amigos</h2>
+              <button class="selected" data-online="create">Crear sala</button>
+              <div class="row join"><input id="join-code" maxlength="4" placeholder="ABCD" autocomplete="off" spellcheck="false" aria-label="Código de la sala"><button data-online="join">Unirse</button></div>
+            </div>
+          </div>
           <p class="status" id="lobby-status"></p>
           <button class="back" data-online="cancel">Volver al menú</button>
+        </section>
+        <section data-step="find" hidden>
+          <h1>Buscando rival…</h1>
+          <div class="loader"><div class="loader-court"><div class="loader-net"></div><div class="loader-shadow"></div><div class="loader-ball"></div></div></div>
+          <div class="wait-time" id="find-time">0:00</div>
+          <p id="find-text"></p>
+          <div class="stack">
+            <button class="selected" data-online="find-ai" id="find-ai">Jugar contra la IA mientras tanto</button>
+            <button data-online="unfind">Dejar de buscar</button>
+          </div>
         </section>
         <section data-step="waiting" hidden>
           <div class="room">
@@ -512,11 +538,21 @@
         <div class="stack">
           <button class="selected" data-action="rematch" id="rematch">Revancha</button>
           <button data-action="harder" id="harder"></button>
+          <button data-action="findAgain" id="find-again" hidden>Buscar otro rival</button>
           <button data-action="menu">Menú principal</button>
         </div>
       </div>
     </div>
+    <div class="screen top" id="found" hidden>
+      <div class="panel">
+        <h1>¡Rival encontrado!</h1>
+        <p id="found-text"></p>
+        <div class="stack" id="found-buttons"><button class="selected" id="found-yes">Jugar</button><button id="found-no">Ahora no</button></div>
+        <p class="hint" id="found-left"></p>
+      </div>
+    </div>
   </div>
+  <button id="searching" type="button" title="Dejar de buscar" hidden></button>
   <!-- Si ni el arranque se puede descargar, el aviso de error sale igual. -->
   <script type="module" src="./src/start.js" onerror="document.body.classList.add('boot-failed'); document.getElementById('boot-text').textContent = 'No se ha podido cargar el juego. Comprueba la conexión a internet y vuelve a intentarlo.'"></script>
 </body>

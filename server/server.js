@@ -7,6 +7,7 @@ import { WebSocketServer } from 'ws';
 import { validDeuce, validFormat } from '../src/game/Scoring.js';
 import { keepAwake } from './awake.js';
 import { Room, rooms } from './Room.js';
+import { answer, checkQueue, find, searching, stopFinding } from './Queue.js';
 import { send, LAG_MS } from './send.js';
 
 // Servidor del modo online: salas privadas con código de 4 letras (1 contra 1 o 2 contra 2, con bots
@@ -42,6 +43,7 @@ function handle(ws, msg) {
   const member = ws.member;
   const room = member?.room;
   if (member) member.heardAt = Date.now();
+  if (msg.t === 'create' || msg.t === 'join') stopFinding(ws);
   switch (msg.t) {
     case 'ping':
       return send(ws, { t: 'pong', c: msg.c, k: room?.match?.tick ?? 0 });
@@ -57,6 +59,13 @@ function handle(ws, msg) {
       return;
     case 'join':
       return joinRoom(ws, msg);
+    case 'find':
+      room?.leave(member);
+      return find(ws, msg.name);
+    case 'answer':
+      return answer(ws, msg.yes === true);
+    case 'unfind':
+      return stopFinding(ws);
     case 'config':
       return room?.configure(member, msg);
     case 'name':
@@ -122,7 +131,7 @@ async function serveStatic(req, res) {
   // /health lo usa Render; el juego pregunta a /estado (algunas extensiones bloquean /health).
   if (path === '/health' || path === '/estado') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
-    return res.end(JSON.stringify({ ok: true, rooms: rooms.size, up: Math.round(process.uptime()) }));
+    return res.end(JSON.stringify({ ok: true, rooms: rooms.size, searching: searching(), people: wss.clients.size, up: Math.round(process.uptime()) }));
   }
   if (path === '/') path = '/index.html';
   const file = normalize(join(ROOT, path));
@@ -176,7 +185,10 @@ wss.on('connection', (ws) => {
   });
   // Mensaje demasiado grande o mal formado: la conexión se cierra sola y salta 'close'.
   ws.on('error', () => {});
-  ws.on('close', () => receive('Desconexión', () => ws.member?.room.lost(ws.member)));
+  ws.on('close', () => receive('Desconexión', () => {
+    stopFinding(ws);
+    ws.member?.room.lost(ws.member);
+  }));
 });
 
 setInterval(() => {
@@ -191,6 +203,7 @@ setInterval(() => {
 }, HEARTBEAT_MS);
 setInterval(() => {
   for (const r of rooms.values()) guard(`Sala ${r.code}`, () => r.check());
+  guard('Cola', checkQueue);
 }, ROOM_CHECK_MS);
 keepAwake(process.env.RENDER_EXTERNAL_URL);
 

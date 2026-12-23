@@ -15,6 +15,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const { CHROME, THREE_DIR } = process.env;
 const CDN = /^https:\/\/cdn\.jsdelivr\.net\/npm\/three@[\d.]+\//;
 const errors = [];
+const pages = [];
 const step = (text) => console.log(`- ${text}`);
 
 const port = await new Promise((resolve) => {
@@ -33,11 +34,18 @@ const browser = await chromium.launch({
   args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
 });
 
+// Sin tarjeta gráfica, dibujar dos partidas a la vez es lentísimo: en la parte online solo se comprueba el resto.
+const stopDrawing = () => {
+  for (const f of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) WebGL2RenderingContext.prototype[f] = () => {};
+};
+
 // El modo online tiene que hablar con el servidor de esta prueba, nunca con el publicado.
 async function openGame(room = '') {
   const context = await browser.newContext({ viewport: { width: 640, height: 400 } });
+  if (room) await context.addInitScript(stopDrawing);
   const page = await context.newPage();
   page.setDefaultTimeout(60000);
+  pages.push(page);
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   page.modules = [];
@@ -84,6 +92,7 @@ try {
   await pauseAndLeave(page);
 
   step('Sala online con dos personas');
+  await page.evaluate(stopDrawing);
   await page.click('[data-action="online"]');
   await page.fill('[data-step="lobby"] .player-name', 'Ana');
   await page.click('[data-online="create"]');
@@ -98,6 +107,11 @@ try {
 
   assert.deepEqual(errors, []);
   console.log('Todo bien');
+} catch (e) {
+  // Qué se veía en cada página al fallar.
+  console.log('Avisos:', errors);
+  for (const p of pages) console.log('Pantalla:', await p.evaluate(() => `${document.visibilityState} | ${document.body.innerText.replace(/\s+/g, ' ').trim()}`).catch(String));
+  throw e;
 } finally {
   await browser.close();
   server.kill();
