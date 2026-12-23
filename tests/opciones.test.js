@@ -8,7 +8,7 @@ beforeEach(() => {
   globalThis.localStorage = { getItem: (k) => saved[k] ?? null, setItem: (k, v) => (saved[k] = v) };
 });
 const { loadOptions, saveOptions, loadRecord, saveRecord } = await import('../src/config/options.js');
-const DEFAULTS = { level: 'medium', doubles: false, format: 'set', deuce: 'golden' };
+const DEFAULTS = { level: 'easy', doubles: false, format: 'set', deuce: 'golden' };
 
 test('las opciones del menú se guardan para la próxima vez', () => {
   assert.deepEqual(loadOptions(), DEFAULTS);

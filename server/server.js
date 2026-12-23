@@ -5,6 +5,7 @@ import { extname, join, normalize, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { validDeuce, validFormat } from '../src/game/Scoring.js';
+import { keepAwake } from './awake.js';
 import { Room, rooms } from './Room.js';
 import { send, LAG_MS } from './send.js';
 
@@ -121,7 +122,7 @@ async function serveStatic(req, res) {
   // /health lo usa Render; el juego pregunta a /estado (algunas extensiones bloquean /health).
   if (path === '/health' || path === '/estado') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
-    return res.end(JSON.stringify({ ok: true, rooms: rooms.size }));
+    return res.end(JSON.stringify({ ok: true, rooms: rooms.size, up: Math.round(process.uptime()) }));
   }
   if (path === '/') path = '/index.html';
   const file = normalize(join(ROOT, path));
@@ -191,5 +192,6 @@ setInterval(() => {
 setInterval(() => {
   for (const r of rooms.values()) guard(`Sala ${r.code}`, () => r.check());
 }, ROOM_CHECK_MS);
+keepAwake(process.env.RENDER_EXTERNAL_URL);
 
 server.listen(PORT, () => console.log(`Servidor de pádel online en http://localhost:${PORT}${LAG_MS ? ` (retardo simulado ${LAG_MS} ms)` : ''}`));

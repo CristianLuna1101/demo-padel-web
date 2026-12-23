@@ -79,6 +79,7 @@ export class OnlineLobby {
     // Volviendo a tu sitio: 'page' tras un corte, 'load' al abrir el juego.
     this.returning = null;
     this.screen = $('online');
+    this.screen.querySelector('[data-online="share"]').hidden = !navigator.share;
     for (const b of this.screen.querySelectorAll('[data-online]')) b.addEventListener('click', () => this.#action(b.dataset.online));
     const input = $('join-code');
     input.addEventListener('input', () => (input.value = input.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4)));
@@ -129,6 +130,7 @@ export class OnlineLobby {
     if (a === 'switch') return this.net?.send({ t: 'switch' });
     if (a === 'start') return this.net?.send({ t: 'start' });
     if (a === 'join') return this.#join($('join-code').value);
+    if (a === 'share') return this.#shareLink();
     if (a === 'copy') return this.#copyLink();
     if (a === 'retry') return this.retry?.();
     if (a === 'cancel') return this.exit();
@@ -153,6 +155,16 @@ export class OnlineLobby {
     if (server) url.searchParams.set('server', server);
     url.searchParams.set('sala', this.code);
     return url.toString();
+  }
+
+  // El menú de compartir del móvil o de Windows, con WhatsApp y los demás.
+  async #shareLink() {
+    try {
+      await navigator.share({ title: 'Pádel 3D', text: `Te espero en la sala ${this.code} de Pádel 3D`, url: this.link });
+    } catch (e) {
+      // Cerrarlo sin elegir no es un fallo.
+      if (e.name !== 'AbortError') this.#copyLink();
+    }
   }
 
   async #copyLink() {

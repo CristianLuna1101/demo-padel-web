@@ -439,7 +439,7 @@
               <h1 id="room-title">Sala creada</h1>
               <p>Pasa este código o el enlace a tus amigos</p>
               <div class="room-code" id="room-code"></div>
-              <button data-online="copy">Copiar enlace de la sala</button>
+              <div class="row"><button class="selected" data-online="share">Compartir</button><button data-online="copy">Copiar enlace</button></div>
               <label class="name-field">Tu nombre <input class="player-name" maxlength="16" placeholder="Jugador" autocomplete="nickname" spellcheck="false"></label>
               <div class="row room-rules"><button data-online="format"></button><button data-online="deuce"></button></div>
             </div>
@@ -511,6 +511,7 @@
         <div id="over-stats" hidden><table></table><p></p></div>
         <div class="stack">
           <button class="selected" data-action="rematch" id="rematch">Revancha</button>
+          <button data-action="harder" id="harder"></button>
           <button data-action="menu">Menú principal</button>
         </div>
       </div>

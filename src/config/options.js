@@ -4,7 +4,7 @@ import { FORMATS, DEUCE_RULES } from '../game/Scoring.js';
 const STORAGE_KEY = 'padel.opciones';
 const RECORDS_KEY = 'padel.practica';
 export const LEVELS = ['easy', 'medium', 'hard'];
-const DEFAULTS = { level: 'medium', doubles: false, format: 'set', deuce: 'golden' };
+const DEFAULTS = { level: 'easy', doubles: false, format: 'set', deuce: 'golden' };
 const VALID = {
   level: (v) => LEVELS.includes(v),
   doubles: (v) => typeof v === 'boolean',

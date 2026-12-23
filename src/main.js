@@ -18,8 +18,8 @@ import { MatchManager, SERVE_LIMIT } from './game/MatchManager.js';
 import { FORMATS, DEUCE_RULES } from './game/Scoring.js';
 import { SERVE_CHARGE_TIME, SERVE_SAFE_POWER, serveBoxOf, serveTarget } from './game/Serve.js';
 import { Practice, DRILLS } from './game/Practice.js';
-import { loadRecord, saveRecord } from './config/options.js';
-import { options, onOptionChange } from './ui/Menu.js';
+import { LEVELS, loadRecord, saveRecord } from './config/options.js';
+import { options, onOptionChange, setOption } from './ui/Menu.js';
 import { renderSummary } from './ui/MatchSummary.js';
 import { predictPlayerHit, StablePrediction } from './game/ShotAssist.js';
 import { ShotMarker } from './scene/ShotMarker.js';
@@ -652,12 +652,27 @@ function showStats(stats) {
   renderSummary(box, stats, { player: hud.namePlayer.textContent, ai: hud.nameAi.textContent });
 }
 
+// Tras ganar a la IA se ofrece subir de nivel.
+const harderLevel = () => LEVELS[LEVELS.indexOf(ai.level) + 1];
+function offerHarder(on) {
+  const btn = document.getElementById('harder');
+  btn.hidden = !on || !harderLevel();
+  if (!btn.hidden) btn.textContent = `Subir a ${DIFFICULTY[harderLevel()].label}`;
+}
+
+function playHarder() {
+  setOption('level', harderLevel());
+  startMatch();
+}
+
 function showMatchOver() {
   const sc = match.score;
-  document.getElementById('over-title').textContent = sc.winner === 'player' ? '¡Has ganado!' : 'Gana la IA';
+  const won = sc.winner === 'player';
+  document.getElementById('over-title').textContent = won ? '¡Has ganado!' : 'Gana la IA';
   document.getElementById('over-sets').textContent = sc.setsText();
   document.getElementById('over-detail').textContent = `${options.doubles ? 'Dobles' : 'Individual'} · IA ${DIFFICULTY[ai.level].label} · ${rulesText(sc)}`;
   showStats(match.stats);
+  offerHarder(won);
   setAppState('over');
 }
 
@@ -667,6 +682,7 @@ export const ACTIONS = {
   resume: togglePause,
   restart: startMatch,
   rematch: () => (online ? requestRematch() : startMatch()),
+  harder: playHarder,
   menu: () => {
     if (online) leaveOnline();
     setAppState('menu');
@@ -818,6 +834,7 @@ function showOnlineOver(m) {
   document.getElementById('over-detail').textContent =
     `Online · ${d ? '2 contra 2' : '1 contra 1'} · ${rulesText(m)}`;
   showStats(m.stats);
+  offerHarder(false);
   setAppState('over');
 }
 

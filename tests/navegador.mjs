@@ -33,7 +33,8 @@ const browser = await chromium.launch({
   args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
 });
 
-async function openGame(path = '/') {
+// El modo online tiene que hablar con el servidor de esta prueba, nunca con el publicado.
+async function openGame(room = '') {
   const context = await browser.newContext({ viewport: { width: 640, height: 400 } });
   const page = await context.newPage();
   page.setDefaultTimeout(60000);
@@ -41,12 +42,15 @@ async function openGame(path = '/') {
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   page.modules = [];
   page.on('request', (r) => r.resourceType() === 'script' && page.modules.push(r.url()));
+  page.on('websocket', (ws) => ws.url().includes(`localhost:${port}/`) || errors.push(`se conecta a ${ws.url()}`));
   if (THREE_DIR) await page.route(CDN, async (route) => route.fulfill({ contentType: 'text/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: await readFile(join(THREE_DIR, route.request().url().replace(CDN, ''))) }));
-  await page.goto(`http://localhost:${port}${path}`);
+  await page.goto(`http://localhost:${port}/?server=http://localhost:${port}${room && `&sala=${room}`}`);
   await page.waitForSelector('#boot', { state: 'hidden' });
   return page;
 }
 const playing = (page) => page.waitForSelector('#hud.playing', { state: 'attached' });
+// El marcador y los avisos se ponen al día en el fotograma siguiente: se espera a que digan lo que toca.
+const shows = (page, id, text) => page.waitForFunction(([i, t]) => new RegExp(t).test(document.getElementById(i).textContent), [id, text]);
 const pauseAndLeave = async (page) => {
   await page.keyboard.press('Escape');
   await page.click('#pause [data-action="menu"]');
@@ -64,19 +68,19 @@ try {
   assert.equal(await page.locator('#drill-list button').count(), 8);
   await page.click('#drill-list button');
   await playing(page);
-  assert.equal(await page.textContent('#practice-name'), 'Golpe');
+  await shows(page, 'practice-name', '^Golpe$');
   await pauseAndLeave(page);
 
   step('Partido contra la IA: sacar y jugar un punto');
   await page.click('[data-value="short"]');
   await page.click('[data-action="start"]');
   await playing(page);
-  await page.waitForFunction(() => document.getElementById('banner').textContent === 'Tu saque');
+  await shows(page, 'banner', '^Tu saque$');
   await page.keyboard.down('Space');
   await page.waitForSelector('#charge.serve.active');
   await page.keyboard.up('Space');
-  await page.waitForFunction(() => document.getElementById('banner').textContent === '');
-  await page.waitForFunction(() => /Punto|Falta|se repite/.test(document.getElementById('banner').textContent));
+  await shows(page, 'banner', '^$');
+  await shows(page, 'banner', 'Punto|Falta|se repite');
   await pauseAndLeave(page);
 
   step('Sala online con dos personas');
@@ -86,11 +90,11 @@ try {
   await page.waitForSelector('#room-code', { state: 'visible' });
   const code = (await page.textContent('#room-code')).trim();
   assert.match(code, /^[A-Z]{4}$/);
-  const guest = await openGame(`/?sala=${code}`);
+  const guest = await openGame(code);
   await page.waitForFunction(() => !document.querySelector('[data-online="start"]').disabled);
   await page.click('[data-online="start"]');
   await Promise.all([playing(page), playing(guest)]);
-  assert.match(await guest.textContent('#name-ai'), /Ana/);
+  await shows(guest, 'name-ai', 'Ana');
 
   assert.deepEqual(errors, []);
   console.log('Todo bien');
