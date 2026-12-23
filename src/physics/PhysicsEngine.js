@@ -113,7 +113,16 @@ function subStep(ball, h, events) {
   }
 
   const crossedNet = (prevZ - NET.Z) * (pos.z - NET.Z) <= 0 && prevZ !== pos.z;
-  if (crossedNet && Math.abs(pos.x) <= HALF_WIDTH && pos.y - r <= netHeightAt(pos.x)) {
+  const netY = crossedNet && Math.abs(pos.x) <= HALF_WIDTH ? netHeightAt(pos.x) : 0;
+  if (netY && pos.y > netY && pos.y - r <= netY) {
+    // Roza la cinta por arriba: pasa al otro lado frenada.
+    const [hopMin, hopMax] = PHYSICS.TAPE.HOP;
+    vel.x *= PHYSICS.TAPE.KEEP_X;
+    vel.z *= PHYSICS.TAPE.KEEP_Z;
+    vel.y = hopMin + (ball.predict ? 0.5 : Math.random()) * (hopMax - hopMin);
+    pos.y = netY + r;
+    push(events, 'tape');
+  } else if (netY && pos.y - r <= netY) {
     const side = Math.sign(prevZ - NET.Z) || 1;
     pos.z = NET.Z + side * r;
     vel.z = -vel.z * PHYSICS.RESTITUTION.NET;

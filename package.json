@@ -2,10 +2,13 @@
   "name": "demo-padel-web",
   "version": "1.0.0",
   "private": true,
-  "description": "Demo de pádel 3D en el navegador con modo online 1 contra 1",
+  "description": "Pádel 3D en el navegador: contra la IA, práctica y modo online",
   "type": "module",
   "scripts": {
-    "start": "node server/server.js"
+    "start": "node server/server.js",
+    "test": "node --test",
+    "test:navegador": "node tests/navegador.mjs",
+    "precarga": "node tools/precarga/precarga.mjs"
   },
   "engines": {
     "node": ">=20"

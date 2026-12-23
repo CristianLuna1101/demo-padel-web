@@ -1,8 +1,10 @@
 import http from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
+import { validDeuce, validFormat } from '../src/game/Scoring.js';
 import { Room, rooms } from './Room.js';
 import { send, LAG_MS } from './send.js';
 
@@ -44,7 +46,13 @@ function handle(ws, msg) {
       return send(ws, { t: 'pong', c: msg.c, k: room?.match?.tick ?? 0 });
     case 'create':
       room?.leave(member);
-      new Room(ws, { golden: msg.golden !== false, level: LEVELS.has(msg.level) ? msg.level : 'medium', name: msg.name });
+      new Room(ws, {
+        // golden lo manda el juego de antes, que solo tenía punto de oro sí o no.
+        deuce: validDeuce(msg.deuce, msg.golden === false ? 'advantage' : 'golden'),
+        format: validFormat(msg.format),
+        level: LEVELS.has(msg.level) ? msg.level : 'medium',
+        name: msg.name,
+      });
       return;
     case 'join':
       return joinRoom(ws, msg);
@@ -60,7 +68,7 @@ function handle(ws, msg) {
     case 'in':
       return room?.input(member, msg);
     case 'serve':
-      return room?.serve(member, msg.aim);
+      return room?.serve(member, msg.p);
     case 'rematch':
       return room?.requestRematch(member);
     case 'leave':
@@ -68,10 +76,44 @@ function handle(ws, msg) {
   }
 }
 
+// Huella (ETag) de cada archivo: quien ya lo tiene igual no lo vuelve a descargar. Solo se recalcula si el archivo cambia.
+const etags = new Map();
+async function etagOf(file) {
+  const { mtimeMs, size } = await stat(file);
+  const known = etags.get(file);
+  if (known?.mtimeMs === mtimeMs && known.size === size) return known.etag;
+  const etag = `W/"${createHash('sha1').update(await readFile(file)).digest('base64url').slice(0, 16)}"`;
+  etags.set(file, { mtimeMs, size, etag });
+  return etag;
+}
+
+// El enlace de una sala lleva su código en el título que enseñan WhatsApp y los demás al compartirlo.
+const ROOM_CODE = /^[a-z]{4}$/i;
+const roomPage = (html, code) => html.replace(/(<meta property="og:title" content=")[^"]*/, `$1Únete a la sala ${code.toUpperCase()} · Pádel 3D`);
+
+async function sendFile(req, res, file, room) {
+  const headers = { 'Content-Type': MIME[extname(file)] ?? 'application/octet-stream', 'Cache-Control': 'no-cache' };
+  let body;
+  if (room) body = roomPage(await readFile(file, 'utf8'), room);
+  else {
+    headers.ETag = await etagOf(file);
+    if (req.headers['if-none-match']?.split(', ').includes(headers.ETag)) {
+      res.writeHead(304, headers);
+      return res.end();
+    }
+    body = await readFile(file);
+  }
+  res.writeHead(200, headers);
+  res.end(body);
+}
+
 async function serveStatic(req, res) {
   let path;
+  let room;
   try {
-    path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    const url = new URL(req.url, 'http://x');
+    path = decodeURIComponent(url.pathname);
+    room = url.searchParams.get('sala') ?? '';
   } catch {
     res.writeHead(400);
     return res.end('Ruta no válida');
@@ -92,9 +134,7 @@ async function serveStatic(req, res) {
     return res.end('No encontrado');
   }
   try {
-    const data = await readFile(file);
-    res.writeHead(200, { 'Content-Type': MIME[extname(file)] ?? 'application/octet-stream', 'Cache-Control': 'no-cache' });
-    res.end(data);
+    await sendFile(req, res, file, path === '/index.html' && ROOM_CODE.test(room) ? room : null);
   } catch {
     res.writeHead(404);
     res.end('No encontrado');

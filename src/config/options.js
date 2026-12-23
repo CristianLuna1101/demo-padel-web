@@ -1,0 +1,45 @@
+import { FORMATS, DEUCE_RULES } from '../game/Scoring.js';
+
+// Opciones del menú y mejores rachas de la práctica. Se guardan en el navegador para la próxima vez.
+const STORAGE_KEY = 'padel.opciones';
+const RECORDS_KEY = 'padel.practica';
+export const LEVELS = ['easy', 'medium', 'hard'];
+const DEFAULTS = { level: 'medium', doubles: false, format: 'set', deuce: 'golden' };
+const VALID = {
+  level: (v) => LEVELS.includes(v),
+  doubles: (v) => typeof v === 'boolean',
+  format: (v) => Object.hasOwn(FORMATS, v),
+  deuce: (v) => Object.hasOwn(DEUCE_RULES, v),
+};
+
+// Sin permiso para guardar datos, o si están estropeados, se empieza de cero.
+function read(key) {
+  try {
+    return JSON.parse(localStorage.getItem(key)) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+function write(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {}
+}
+
+export function loadOptions() {
+  const saved = read(STORAGE_KEY);
+  const options = { ...DEFAULTS };
+  for (const k of Object.keys(DEFAULTS)) if (VALID[k](saved[k])) options[k] = saved[k];
+  return options;
+}
+
+export const saveOptions = (options) => write(STORAGE_KEY, options);
+
+// Mejor racha de cada ejercicio: { golpe: 12, ... }
+export function loadRecord(drill) {
+  const n = read(RECORDS_KEY)[drill];
+  return Number.isInteger(n) && n > 0 ? n : 0;
+}
+
+export const saveRecord = (drill, best) => write(RECORDS_KEY, { ...read(RECORDS_KEY), [drill]: best });

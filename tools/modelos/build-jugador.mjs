@@ -1,5 +1,5 @@
 // Genera assets/modelos/jugador.glb: jugador con esqueleto, pala en la mano derecha y animaciones
-// (parado, carrera y golpes), comprimido con meshoptimizer. Uso: cd tools/modelos && npm i && npm run build
+// (parado, carrera, golpes y gestos), comprimido con meshoptimizer. Uso: cd tools/modelos && npm i && npm run build
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
@@ -230,6 +230,22 @@ const POSE = {
     { z: 3.0, y: 0, x: 0.3, elbow: 0.1, twist: 0.0, lx: 1.4, lz: -0.4, le: 0.6, lean: 0.1 },
     { z: 0.6, y: 0.8, x: 1.4, elbow: 0.3, twist: 0.7, lx: 0.4, lz: -0.3, le: 0.8, lean: 0.35 },
   ],
+  // Gestos al acabar un punto. Se repiten: la última pose es la primera.
+  celebra: [
+    { z: 2.75, y: 0, x: 0.2, elbow: 0.35, twist: 0.06, lx: 0.2, lz: -2.75, le: 0.35, lean: -0.12, nod: -0.15 },
+    { z: 2.2, y: 0, x: 0.35, elbow: 1.35, twist: -0.06, lx: 0.35, lz: -2.2, le: 1.35, lean: -0.04, nod: 0 },
+    { z: 2.75, y: 0, x: 0.2, elbow: 0.35, twist: 0.06, lx: 0.2, lz: -2.75, le: 0.35, lean: -0.12, nod: -0.15 },
+  ],
+  puno: [
+    { z: 0.3, y: 0.2, x: 0.35, elbow: 0.5, twist: -0.15, lx: 1.35, lz: -0.25, le: 1.7, lean: 0, nod: 0 },
+    { z: 0.3, y: 0.2, x: 0.25, elbow: 0.5, twist: -0.25, lx: 0.55, lz: -0.3, le: 2.1, lean: 0.12, nod: 0.12 },
+    { z: 0.3, y: 0.2, x: 0.35, elbow: 0.5, twist: -0.15, lx: 1.35, lz: -0.25, le: 1.7, lean: 0, nod: 0 },
+  ],
+  lamenta: [
+    { z: 0.14, y: 0, x: 0.05, elbow: 0.12, twist: 0.08, lx: 0.05, lz: -0.12, le: 0.12, lean: 0.2, nod: 0.5 },
+    { z: 0.14, y: 0, x: 0.08, elbow: 0.15, twist: -0.08, lx: 0.08, lz: -0.12, le: 0.15, lean: 0.24, nod: 0.55 },
+    { z: 0.14, y: 0, x: 0.05, elbow: 0.12, twist: 0.08, lx: 0.05, lz: -0.12, le: 0.12, lean: 0.2, nod: 0.5 },
+  ],
 };
 const lerp = (a, b, t) => a + (b - a) * t;
 function samplePoses(keys, t) {
@@ -251,7 +267,7 @@ function upperFrame(p, runS = 0, run = 0) {
     shoulderL: quat(p.lx - runS * 0.6 * run, 0, p.lz),
     elbowL: quat(p.le + 0.5 * run, 0, 0),
     torso: quat(-0.12 * run - p.lean, p.twist, 0),
-    head: quat(0, -p.twist * 0.8, 0),
+    head: quat(-(p.nod ?? 0), -p.twist * 0.8, 0),
   };
 }
 function lowerFrame(s, amp) {
@@ -280,6 +296,7 @@ const clips = [
   clip('parado_abajo', 1, () => lowerFrame(0, 0), () => PELVIS_Y),
   clip('carrera_abajo', 16, (t) => lowerFrame(Math.sin(t * TAU), 1), (t) => PELVIS_Y + Math.abs(Math.sin(t * TAU)) * 0.04),
   ...['forehand', 'backhand', 'bandeja', 'smash'].map((k) => clip(`golpe_${k}`, 24, (t) => upperFrame(samplePoses(POSE[k], t)))),
+  ...['celebra', 'puno', 'lamenta'].map((k) => clip(`gesto_${k}`, 12, (t) => upperFrame(samplePoses(POSE[k], t)))),
 ];
 
 // ---------- Exportar y comprimir ----------

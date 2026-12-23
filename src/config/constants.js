@@ -49,6 +49,8 @@ export const PHYSICS = {
     FENCE: 0.6,
   },
   FENCE_NOISE: 0.35,
+  // Bola que roza la cinta de la red y pasa: pierde velocidad y salta un poco.
+  TAPE: { KEEP_X: 0.8, KEEP_Z: 0.55, HOP: [0.5, 1.6] },
 };
 
 export const PLAYER = {

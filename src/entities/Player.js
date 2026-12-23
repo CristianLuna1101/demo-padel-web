@@ -8,6 +8,8 @@ const REACH = { H: 1.3, Y_MIN: 0.08, Y_MAX: 2.75, SWEET_H: 0.75, SWEET_BAND: 0.3
 const CHARGE_TIME = 0.7;
 const CHARGE_MOVE_SLOW = 0.8;
 const HIT_WINDOW = 0.14;
+// Ayuda del nivel Fácil: se llega un poco más lejos y se perdona soltar algo pronto.
+const ASSIST = { REACH: 0.2, WINDOW: 0.12 };
 const SCATTER = 1.2;
 // Riesgo de fallo (red o fuera) de cada golpe: base por tipo + mal contacto + exceso de carga + bola baja + apuntar a la línea.
 const MISS_BASE = { flat: 0.02, lob: 0.03, drop: 0.07, bandeja: 0.03, remate: 0.06, kill: 0.12, contrapared: 0.1 };
@@ -30,7 +32,8 @@ const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) / 0.5;
 
 export class Player {
-  constructor() {
+  constructor({ assist = false } = {}) {
+    this.assist = assist;
     this.pos = { x: 0, y: 0, z: 7.5 };
     this.charge = 0;
     this.swingTimer = 0;
@@ -71,7 +74,7 @@ export class Player {
   inReach(ball) {
     if (!ball.active || ball.lastHitBy === 'player' || !isHittableBy(ball, 1) || !canReachAcross(this.pos.x, ball)) return false;
     const h = Math.hypot(ball.pos.x - this.pos.x, ball.pos.z - this.pos.z);
-    return h <= REACH.H && ball.pos.y >= REACH.Y_MIN && ball.pos.y <= REACH.Y_MAX;
+    return h <= REACH.H + (this.assist ? ASSIST.REACH : 0) && ball.pos.y >= REACH.Y_MIN && ball.pos.y <= REACH.Y_MAX;
   }
 
   // Solo el desplazamiento: es determinista, así que el online lo repite igual en el navegador y en el servidor.
@@ -100,7 +103,7 @@ export class Player {
     }
 
     if (input.releaseHit) {
-      this.pending = { hitType: input.hitType, charge: this.charge, timer: HIT_WINDOW };
+      this.pending = { hitType: input.hitType, charge: this.charge, timer: HIT_WINDOW + (this.assist ? ASSIST.WINDOW : 0) };
       this.shotType = resolveShotType(input.hitType, ball.pos.y, this.charge, this.pos.z);
       this.charge = 0;
       this.swingTimer = SWING_TIME;

@@ -94,10 +94,12 @@ export class OnlineView {
     else this.tickOffset += (cand - this.tickOffset) * 0.05;
 
     this.match = {
-      st: m.st, tm: m.tm, rdy: m.rdy, inPlay: m.inPlay, tag: m.tag, ban: m.ban, ends: m.ends, stag: m.stag,
-      srv: this.team(m.srv), srvSeat: m.srvSeat, srvRel: m.srvSeat ? this.rel(m.srvSeat) : null, win: this.team(m.win), golden: m.golden,
+      st: m.st, tm: m.tm, try: m.try, inPlay: m.inPlay, tag: m.tag, ban: m.ban, ends: m.ends, stag: m.stag,
+      srv: this.team(m.srv), srvSeat: m.srvSeat, srvRel: m.srvSeat ? this.rel(m.srvSeat) : null, win: this.team(m.win), deuce: m.deuce, format: m.format,
       sets: m.sets.map((x) => this.#pair(x)), games: this.#pair(m.games), pts: this.#pair(m.pts), won: this.#pair(m.won),
       setsText: m.txt[this.side],
+      last: m.last && { ...m.last, winner: this.team(m.last.winner) },
+      stats: m.stats && Object.fromEntries(Object.entries(m.stats).map(([k, v]) => [k, typeof v === 'object' ? this.#pair(v) : v])),
     };
     for (const e of snap.ev) this.events.push({ ...e, rel: this.rel(e.seat), bot: this.isBot(e.seat) });
     for (const [kind, x, y, z, speed] of snap.fx ?? []) this.impacts.push({ kind, pos: { x: x * this.s, y, z: z * this.s }, speed });

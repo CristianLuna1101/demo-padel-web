@@ -20,6 +20,8 @@ const TIME_BANK_MAX = 0.3;
 const CHARGE_TOLERANCE = 0.2;
 const QUEUE_MAX = 240;
 const QUEUE_CATCH_UP = 20;
+// Fuerza del saque para un navegador con el juego de antes, que solo manda el momento de sacar.
+const DEFAULT_SERVE_POWER = 0.3;
 // Lado fijo de cada puesto en dobles (mirando a la red, como en el modo contra la IA).
 const HOME_LANE = { p0: 1, p1: -1, a0: -1, a1: 1 };
 
@@ -27,14 +29,6 @@ const clamp = (v, min, max) => Math.min(max, Math.max(min, Number.isFinite(v) ? 
 const round = (v) => Math.round(v * 1000) / 1000;
 const midpoint = (list) => ({ x: list.reduce((s, m) => s + m.pos.x, 0) / list.length, y: 0, z: list.reduce((s, m) => s + m.pos.z, 0) / list.length });
 const emptyInput = () => ({ moveX: 0, moveZ: 0, aimX: 0, aimZ: -6, hitType: 'flat', isCharging: false, releaseHit: false, blockHit: false, externalMove: true });
-
-function scoreTag(match) {
-  const sc = match.score;
-  if (match.isOver) return 'Final';
-  if (sc.tiebreak) return 'Tie-break';
-  if (sc.isGoldenPoint) return 'Punto de oro';
-  return `Set ${sc.sets.length + 1}${sc.goldenPoint ? '' : ' · Ventaja'}`;
-}
 
 function makeHuman(seat) {
   const p = seatTeam(seat) === 'player' ? new Player() : new MirroredPlayer();
@@ -48,7 +42,7 @@ function makeBot(seat, level, doubles) {
 
 export class OnlineMatch {
   // seats: { p0: 'human' | 'bot', a0: ..., p1?: ..., a1?: ... }
-  constructor({ goldenPoint = true, seats = { p0: 'human', a0: 'human' }, level = 'medium' } = {}) {
+  constructor({ deuce, format, seats = { p0: 'human', a0: 'human' }, level = 'medium' } = {}) {
     this.ball = createBallState();
     this.level = level;
     this.seats = SEATS.filter((s) => seats[s]);
@@ -60,7 +54,7 @@ export class OnlineMatch {
       this.#resetSeat(seat);
     }
     this.#buildTeams();
-    this.match = new MatchManager({ goldenPoint, online: true });
+    this.match = new MatchManager({ deuce, format, online: true });
     this.match.onNewPoint = () => this.coordinators.forEach((c) => c.newPoint());
     this.match.prepareServe(this.ball, this.teams);
     this.tick = 0;
@@ -127,22 +121,19 @@ export class OnlineMatch {
     if (st && !this.isBot(seat) && st.queue.length < QUEUE_MAX) st.queue.push(msg);
   }
 
-  serve(seat, aim) {
+  serve(seat, power) {
     const st = this.state[seat];
-    if (!st || this.isBot(seat)) return;
-    const a = { x: clamp(aim?.x, -AIM.X, AIM.X), z: clamp(aim?.z, AIM.Z_MIN, AIM.Z_MAX) };
-    st.serve = seatTeam(seat) === 'ai' ? { x: -a.x, z: -a.z } : a;
+    if (st && !this.isBot(seat)) st.serve = { power: Number.isFinite(power) ? clamp(power, 0, 1) : DEFAULT_SERVE_POWER };
   }
 
   #applyServe(seat) {
     const st = this.state[seat];
-    const aim = st.serve;
+    const { power } = st.serve;
     st.serve = null;
     const m = this.match;
-    if (!aim || !m.isServing || !m.humanServes || m.serverOf(this.teams) !== this.members[seat]) return;
-    if (m.state === 'SERVE_WAIT') m.startServe(this.ball);
-    else if (m.serveReady) m.serveHit(this.ball, this.teams, aim);
-    else m.queueServe(aim);
+    if (m.state !== 'SERVE_WAIT' || !m.humanServes || m.serverOf(this.teams) !== this.members[seat]) return;
+    // Va a donde apunte al golpear: sus controles siguen llegando mientras bota la bola.
+    m.startServe(this.ball, { power, aim: { get x() { return st.input.aimX; }, get z() { return st.input.aimZ; } } });
   }
 
   #drainInputs(seat, serving) {
@@ -220,7 +211,10 @@ export class OnlineMatch {
     // Impactos para los efectos y sonidos de los clientes: botes, paredes, red y el saque.
     const v = ball.vel;
     const impact = (kind) => this.fx.push([kind, round(ball.pos.x), round(ball.pos.y), round(ball.pos.z), round(Math.hypot(v.x, v.y, v.z))]);
-    for (const e of physEvents) if (e === 'floor' || e === 'glass' || e === 'fence' || e === 'net') impact(e);
+    for (const e of physEvents) {
+      if (e === 'floor' || e === 'glass' || e === 'fence' || e === 'net') impact(e);
+      else if (e === 'tape') impact('net');
+    }
     if (match.serveInPlay && !this.serveFx) impact('serve');
     this.serveFx = match.serveInPlay;
     this.tick++;
@@ -256,11 +250,12 @@ export class OnlineMatch {
       p,
       m: {
         st: m.state, tm: round(m.stateTimer), srv: m.server, srvSeat: this.seats.find((s) => this.members[s] === server),
-        rdy: m.serveReady, inPlay: m.serveInPlay, tag: m.serveTag, ban: m.bannerText, ends: m.endsSwapped, stag: scoreTag(m),
+        try: m.serveTry, inPlay: m.serveInPlay, tag: m.serveTag, ban: m.bannerText, ends: m.endsSwapped, stag: sc.tag,
         sets: sc.sets.map((s) => ({ player: s.player, ai: s.ai })), games: { ...m.games },
         pts: { player: m.pointLabel('player'), ai: m.pointLabel('ai') },
-        won: { ...sc.setsWon }, win: sc.winner, golden: sc.goldenPoint,
+        won: { ...sc.setsWon }, win: sc.winner, golden: sc.deuce !== 'advantage', deuce: sc.deuce, format: sc.format,
         txt: { player: sc.setsText('player'), ai: sc.setsText('ai') },
+        last: m.lastPoint, stats: m.isOver ? m.stats : undefined,
       },
       ev: events,
       fx,

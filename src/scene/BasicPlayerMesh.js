@@ -231,6 +231,9 @@ export class BasicPlayerMesh {
     return paddle;
   }
 
+  // El muñeco de piezas no hace gestos.
+  react() {}
+
   update(pos, aimPos, swingProgress, charge = 0, shotSide = 'forehand', shotType = 'flat') {
     const now = performance.now();
     const dt = Math.min(0.05, Math.max(1e-3, (now - this.prevTime) / 1000));

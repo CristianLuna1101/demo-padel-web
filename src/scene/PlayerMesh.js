@@ -6,8 +6,8 @@ import { BasicPlayerMesh } from './BasicPlayerMesh.js';
 import { createAimMarker, placeAimMarker } from './AimMarker.js';
 
 // Jugador 3D (assets/modelos/jugador.glb, generado con tools/modelos y comprimido con meshoptimizer)
-// animado con AnimationMixer: piernas (parado/carrera) y tronco (parado/carrera/golpe) se mezclan por separado.
-const MODEL_URL = new URL('../../assets/modelos/jugador.glb', import.meta.url).href;
+// animado con AnimationMixer: piernas (parado/carrera) y tronco (parado/carrera/golpe/gesto) se mezclan por separado.
+const MODEL_URL = new URL('../../assets/modelos/jugador.glb?v=2', import.meta.url).href;
 
 const MAX_YAW = 0.6;
 const STRIDE = 2.4;
@@ -15,6 +15,9 @@ const RUN_SPEED_REF = 5;
 const JUMP_HEIGHT = 0.28;
 const DROP_SCALE = 0.55;
 const TURN_RATE = 14;
+// Gestos: repeticiones por segundo y saltito al celebrar.
+const MOOD_RATE = { celebra: 1.6, puno: 1.9, lamenta: 0.4 };
+const MOOD_JUMP = 0.16;
 const TAU = Math.PI * 2;
 
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -72,6 +75,9 @@ export class PlayerMesh {
     this.shotNames = Object.keys(this.actions).filter((n) => n.startsWith('golpe_'));
     this.shotWeight = Object.fromEntries(this.shotNames.map((n) => [n, 0]));
     this.lastShot = null;
+    this.mood = null;
+    this.moodLeft = 0;
+    this.moodWeight = Object.fromEntries(Object.keys(MOOD_RATE).map((n) => [n, 0]));
 
     this.aimMarker = createAimMarker(scene, color, showAimMarker);
 
@@ -80,6 +86,12 @@ export class PlayerMesh {
     this.phase = 0;
     this.runAmp = 0;
     this.turn = 0;
+  }
+
+  // Gesto al acabar un punto ('celebra', 'puno' o 'lamenta') durante unos segundos, o hasta que vuelva a golpear.
+  react(mood, seconds) {
+    this.mood = mood;
+    this.moodLeft = seconds;
   }
 
   update(pos, aimPos, swingProgress, charge = 0, shotSide = 'forehand', shotType = 'flat') {
@@ -106,7 +118,9 @@ export class PlayerMesh {
     this.turn = lerp(this.turn, backTurn, 1 - Math.exp(-TURN_RATE * dt));
     this.root.rotation.y = facing + this.turn + Math.max(-MAX_YAW, Math.min(MAX_YAW, yaw * 0.5)) * (1 - this.turn / Math.PI);
     const jumping = swinging && (shotType === 'remate' || shotType === 'kill');
-    this.body.position.y = jumping ? Math.sin(Math.PI * swingProgress) * JUMP_HEIGHT : 0;
+    const moodTotal = this.#updateMood(dt, swinging || charge > 0);
+    const hop = Math.abs(Math.sin(this.actions.gesto_celebra.time * Math.PI)) * MOOD_JUMP * this.moodWeight.celebra;
+    this.body.position.y = jumping ? Math.sin(Math.PI * swingProgress) * JUMP_HEIGHT : hop;
 
     // Golpe: durante el swing el clip va fijado al progreso; al cargar se queda en su primera pose.
     const name = shotClip(shotType, shotSide);
@@ -130,7 +144,9 @@ export class PlayerMesh {
     for (const n of this.shotNames) shotTotal += this.shotWeight[n];
     const norm = shotTotal > 1 ? 1 / shotTotal : 1;
     for (const n of this.shotNames) this.actions[n].setEffectiveWeight(this.shotWeight[n] * norm);
-    const upperFree = 1 - Math.min(1, shotTotal);
+    const upperShot = 1 - Math.min(1, shotTotal);
+    for (const n in MOOD_RATE) this.actions[`gesto_${n}`].setEffectiveWeight(upperShot * this.moodWeight[n]);
+    const upperFree = upperShot * (1 - moodTotal);
     const amp = this.runAmp;
 
     const cycle = this.phase / TAU;
@@ -141,5 +157,19 @@ export class PlayerMesh {
     this.actions.parado_abajo.setEffectiveWeight(1 - amp);
     this.actions.carrera_abajo.setEffectiveWeight(amp);
     this.mixer.update(0);
+  }
+
+  // Devuelve cuánto pesan los gestos en total (0-1).
+  #updateMood(dt, cut) {
+    this.moodLeft = cut ? 0 : Math.max(0, this.moodLeft - dt);
+    const k = 1 - Math.exp(-9 * dt);
+    let total = 0;
+    for (const [n, rate] of Object.entries(MOOD_RATE)) {
+      const a = this.actions[`gesto_${n}`];
+      a.time = (a.time + dt * rate) % 1;
+      this.moodWeight[n] = lerp(this.moodWeight[n], this.moodLeft > 0 && n === this.mood ? 1 : 0, k);
+      total += this.moodWeight[n];
+    }
+    return Math.min(1, total);
   }
 }

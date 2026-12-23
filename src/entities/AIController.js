@@ -6,7 +6,9 @@ import { constrainMove, nextWaypoint, pathLength, canReachAcross, isHittableBy, 
 const BOUNDS = { X_MIN: -4.5, X_MAX: 4.5, Z_MIN: -9.4, Z_MAX: -0.8 };
 const Z_RANGE = [BOUNDS.Z_MIN, BOUNDS.Z_MAX];
 const OUT_Z_RANGE = outsideZRange(-1, Z_RANGE);
-const TARGET = { X_MIN: -4.0, X_MAX: 4.0, Z_MIN: 4.5, Z_MAX: 8.8 };
+const TARGET = { X_MAX: 4.0, Z_MAX: 8.8 };
+// A dónde apunta cada nivel (m desde el centro y hasta la red), salvo que su nivel diga otra cosa.
+const AIM = { X: [1.5, 4.0], Z: [4.5, 8.8] };
 const HOME = { x: 0, z: -7.5 };
 const HIT_CENTER_Y = 1.0;
 const HIT_RADIUS = 1.6;
@@ -32,17 +34,23 @@ const FAST_SPEED = 22;
 const NET_HOME = { Z: -3.6, FOLLOW_X: 0.4, FOLLOW_X_DOUBLES: 0.2, FROM_Z: -6.5 };
 const NET_APPROACH_SHOTS = new Set(['lob', 'bandeja', 'remate', 'flat', 'soft']);
 
+// Saque: fuerza por nivel (servePower en DIFFICULTY) y a qué parte del cuadro. El segundo va siempre seguro.
+const SERVE = { SECOND_POWER: [0.1, 0.35], X: [0.7, 3.6], Z: [4.2, 6] };
+// Un saque rápido es más difícil de controlar: hasta EXTRA de fallos de más al restarlo (según su velocidad, m/s).
+const FAST_SERVE = { FROM: 15.5, FULL: 21.5, EXTRA: 0.18 };
 // Saque ajustado al cristal lateral: cuanto antes lo toque tras botar (s), más difícil es de restar.
 const TIGHT_SERVE = { FROM: 0.4, FULL: 0.2 };
 
 // serveReaction: reacción al saque, contada desde el golpe (vuela ~1 s). serveGlass: fallo extra con un saque muy ajustado al cristal.
-// Equilibrado con pruebas automáticas, ya con fallos del jugador (bot "jugador medio" gana ~65 % de puntos en Fácil, ~50 % en Medio, ~35 % en Difícil).
+// Equilibrado con partidos simulados: un jugador medio gana el 73 % de los puntos en Fácil, el 47 % en Medio y el 32 % en
+// Difícil (en dobles, el 46 % en Medio y el 39 % en Difícil). Un principiante, el 57 % en Fácil y el 31 % en Medio.
 export const DIFFICULTY = {
-  easy: { label: 'Fácil', reaction: 0.48, serveReaction: 1, serveGlass: 0.25, speed: 0.72, readError: 0.8, wallRead: 0.8, leaveSense: 0.3, aimError: 1.05, whiffChance: 0.14, errorChance: 0.25, power: 0.8, lobChance: 0.35, lobDeepChance: 0.08, softChance: 0.12, fastChance: 0, netChance: 0.08, overhead: 0.2, smashChance: 0.2, killChance: 0, dropChance: 0.04, contraChance: 0, goesOut: false },
-  medium: { label: 'Medio', reaction: 0.28, serveReaction: 0.85, serveGlass: 0.17, speed: 0.86, readError: 0.5, wallRead: 0.5, leaveSense: 0.7, aimError: 0.8, whiffChance: 0.08, errorChance: 0.24, power: 0.88, lobChance: 0.5, lobDeepChance: 0.12, softChance: 0.15, fastChance: 0.1, netChance: 0.2, overhead: 0.6, smashChance: 0.4, killChance: 0.3, dropChance: 0.1, contraChance: 0.3, goesOut: true },
-  hard: { label: 'Difícil', reaction: 0.22, serveReaction: 0.7, serveGlass: 0.1, speed: 0.92, readError: 0.38, wallRead: 0.34, leaveSense: 0.95, aimError: 0.6, whiffChance: 0.05, errorChance: 0.2, power: 0.94, lobChance: 0.6, lobDeepChance: 0.15, softChance: 0.18, fastChance: 0.15, netChance: 0.3, overhead: 0.9, smashChance: 0.55, killChance: 0.5, dropChance: 0.18, contraChance: 0.45, goesOut: true },
+  easy: { label: 'Fácil', reaction: 0.55, serveReaction: 1.05, serveGlass: 0.3, servePower: [0, 0.2], speed: 0.68, readError: 0.85, wallRead: 0.9, leaveSense: 0.3, aimError: 0.9, aimX: [0.4, 2.4], aimZ: [4.8, 7.2], whiffChance: 0.16, errorChance: 0.31, power: 0.62, lobChance: 0.3, lobDeepChance: 0.06, softChance: 0.2, fastChance: 0, netChance: 0.05, overhead: 0.2, smashChance: 0.15, killChance: 0, dropChance: 0.02, contraChance: 0, goesOut: false },
+  medium: { label: 'Medio', reaction: 0.28, serveReaction: 0.85, serveGlass: 0.17, servePower: [0.4, 0.75], speed: 0.86, readError: 0.5, wallRead: 0.5, leaveSense: 0.7, aimError: 0.8, whiffChance: 0.08, errorChance: 0.24, power: 0.88, lobChance: 0.5, lobDeepChance: 0.12, softChance: 0.15, fastChance: 0.1, netChance: 0.2, overhead: 0.6, smashChance: 0.4, killChance: 0.3, dropChance: 0.1, contraChance: 0.3, goesOut: true },
+  hard: { label: 'Difícil', reaction: 0.22, serveReaction: 0.7, serveGlass: 0.1, servePower: [0.55, 0.92], speed: 0.92, readError: 0.38, wallRead: 0.34, leaveSense: 0.95, aimError: 0.6, whiffChance: 0.05, errorChance: 0.2, power: 0.94, lobChance: 0.6, lobDeepChance: 0.15, softChance: 0.18, fastChance: 0.15, netChance: 0.3, overhead: 0.9, smashChance: 0.55, killChance: 0.5, dropChance: 0.18, contraChance: 0.45, goesOut: true },
+  // Modo práctica: llega a casi todo, no falla y la devuelve cómoda.
+  coach: { label: 'Entrenador', reaction: 0.15, serveReaction: 0.5, serveGlass: 0, servePower: [0, 0.2], speed: 1.15, readError: 0.1, wallRead: 0.1, leaveSense: 1, aimError: 0.35, aimX: [0.4, 1.8], aimZ: [5.6, 7.2], whiffChance: 0, errorChance: 0, power: 0.72, lobChance: 0.1, lobDeepChance: 0.05, softChance: 0, fastChance: 0, netChance: 0, overhead: 0.5, smashChance: 0, killChance: 0, dropChance: 0, contraChance: 0.2, goesOut: true },
 };
-export const DIFFICULTY_KEYS = ['easy', 'medium', 'hard'];
 // Rivales en dobles: con dos cubriendo la pista importan menos la reacción y la velocidad,
 // así que la diferencia entre niveles se marca con los fallos y la precisión.
 export const DOUBLES_ADJUST = {
@@ -83,6 +91,7 @@ export class AIController {
     this.wantsContra = false;
     this.leaving = false;
     this.returning = false;
+    this.servePressure = 0;
     this.willWhiff = false;
     this.ballDone = false;
     this.home = { ...HOME };
@@ -101,6 +110,11 @@ export class AIController {
 
   get speed() {
     return PLAYER.SPEED * this.skill.speed;
+  }
+
+  // Con qué fuerza y a dónde saca (ver Serve.js).
+  serveChoice(second, boxSign) {
+    return { power: rand(...(second ? SERVE.SECOND_POWER : this.skill.servePower)), aim: { x: boxSign * rand(...SERVE.X), z: rand(...SERVE.Z) } };
   }
 
   // canHit = false: saque rival en vuelo. Lo lee y se coloca, pero no puede tocarlo hasta que bote.
@@ -156,6 +170,7 @@ export class AIController {
   #onNewBall(ball, isServe) {
     const { reaction, serveReaction, serveGlass, readError, wallRead, leaveSense, whiffChance } = this.skill;
     this.returning = isServe;
+    this.servePressure = isServe ? clamp((Math.hypot(ball.vel.x, ball.vel.y, ball.vel.z) - FAST_SERVE.FROM) / (FAST_SERVE.FULL - FAST_SERVE.FROM), 0, 1) : 0;
     this.reactionTimer = (isServe ? serveReaction : reaction) * rand(0.8, 1.2);
     this.readOffset.x = gauss() * readError;
     this.readOffset.z = gauss() * readError;
@@ -272,14 +287,14 @@ export class AIController {
 
   #hit(ball, opponentPos) {
     const from = { ...ball.pos };
-    const { aimError, errorChance } = this.skill;
+    const { aimError, errorChance, aimX = AIM.X, aimZ = AIM.Z } = this.skill;
     let type = this.#chooseShot(ball, opponentPos);
     const crossCourt = Math.random() < 0.55;
     const side = Math.sign(from.x) || (Math.random() < 0.5 ? -1 : 1);
     const target = {
-      x: clamp((crossCourt ? -side : side) * rand(1.5, 4.0), TARGET.X_MIN, TARGET.X_MAX),
+      x: clamp((crossCourt ? -side : side) * rand(...aimX), -TARGET.X_MAX, TARGET.X_MAX),
       y: 0,
-      z: type === 'lob' ? rand(7.2, TARGET.Z_MAX) : rand(TARGET.Z_MIN, TARGET.Z_MAX),
+      z: type === 'lob' ? rand(7.2, TARGET.Z_MAX) : rand(...aimZ),
     };
     if (type === 'soft' && opponentPos && opponentPos.z < NET_RUSH_Z) target.z = rand(...SOFT_FEET_Z);
     if (type === 'kill') target.x = Math.random() < 0.5 ? side * rand(2.5, 4) : rand(-1, 1);
@@ -287,7 +302,7 @@ export class AIController {
     target.z += gauss() * aimError;
 
     const outside = planOutsideReturn(from, target, this.#shotPower('flat'), -1, Math.random() < 0.5 ? 'lob' : 'flat');
-    const error = !outside && Math.random() < errorChance ? (Math.random() < 0.5 ? 'net' : 'out') : null;
+    const error = !outside && Math.random() < errorChance + this.servePressure * FAST_SERVE.EXTRA ? (Math.random() < 0.5 ? 'net' : 'out') : null;
     let shot;
     if (outside) shot = outside;
     else if (error) shot = planMiss(error, type, from, target, this.#shotPower('flat'), -1);
@@ -316,6 +331,7 @@ export class AIController {
   #resetRead() {
     this.wasIncoming = false;
     this.returning = false;
+    this.servePressure = 0;
     this.ballDone = false;
     this.leaving = false;
     this.willWhiff = false;

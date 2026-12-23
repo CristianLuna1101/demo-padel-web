@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { validDeuce, validFormat } from '../src/game/Scoring.js';
 import { OnlineMatch, TICK, SEATS } from './OnlineMatch.js';
 import { send } from './send.js';
 
@@ -63,11 +64,12 @@ class Member {
   }
 }
 
-// Sala: hasta 4 personas (2 contra 2) o 2 (1 contra 1). El anfitrión elige modo, bots y cuándo empezar.
+// Sala: hasta 4 personas (2 contra 2) o 2 (1 contra 1). El anfitrión elige modo, bots, duración y cuándo empezar.
 export class Room {
-  constructor(ws, { golden, level, name }) {
+  constructor(ws, { deuce, format, level, name }) {
     this.code = newCode();
-    this.golden = golden;
+    this.deuce = deuce;
+    this.format = format;
     this.level = level;
     this.mode = '1v1';
     this.bots = false;
@@ -131,6 +133,7 @@ export class Room {
     for (const s of MODE_SEATS[this.mode]) seats[s] = this.seats[s]?.name ?? null;
     send(member.ws, {
       t: 'lobby', code: this.code, key: member.key, mode: this.mode, bots: this.bots, seats, you: this.seatOf(member),
+      deuce: this.deuce, format: this.format,
       off: MODE_SEATS[this.mode].filter((s) => this.seats[s]?.away),
       host: member === this.host, canStart: this.canStart, wait: this.waitText, playing: !!this.match,
     });
@@ -143,7 +146,7 @@ export class Room {
   #sendStart(member, back = false) {
     const you = this.seatOf(member);
     this.#sendLobbyTo(member);
-    send(member.ws, { t: 'start', golden: this.golden, mode: this.mode, seats: { ...this.info, [you]: { name: member.name, bot: false } }, you, back });
+    send(member.ws, { t: 'start', mode: this.mode, seats: { ...this.info, [you]: { name: member.name, bot: false } }, you, back });
   }
 
   #sit(seat, ws, name) {
@@ -213,6 +216,8 @@ export class Room {
       this.mode = msg.mode;
     }
     if (typeof msg.bots === 'boolean') this.bots = msg.bots;
+    this.deuce = validDeuce(msg.deuce, this.deuce);
+    this.format = validFormat(msg.format, this.format);
     this.sendLobby();
   }
 
@@ -228,7 +233,7 @@ export class Room {
       kinds[s] = bot ? 'bot' : 'human';
       this.info[s] = { name: m ? this.#shownName(m) : free > 1 ? `Bot ${++bots}` : 'Bot', bot };
     }
-    this.match = new OnlineMatch({ goldenPoint: this.golden, seats: kinds, level: this.level });
+    this.match = new OnlineMatch({ deuce: this.deuce, format: this.format, seats: kinds, level: this.level });
     this.rematch = new Set();
     this.paused = false;
     for (const m of this.members) {
@@ -276,8 +281,8 @@ export class Room {
     if (!this.paused) this.match.pushInput(this.seatOf(member), msg);
   }
 
-  serve(member, aim) {
-    if (!this.paused) this.match?.serve(this.seatOf(member), aim);
+  serve(member, power) {
+    if (!this.paused) this.match?.serve(this.seatOf(member), power);
   }
 
   requestRematch(member) {

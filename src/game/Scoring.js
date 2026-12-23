@@ -1,12 +1,32 @@
-export const SCORING = { SET_GAMES: 6, TIEBREAK_POINTS: 7, SETS_TO_WIN: 2, TIEBREAK_ENDS_EVERY: 6 };
+export const SCORING = { TIEBREAK_POINTS: 7, TIEBREAK_ENDS_EVERY: 6 };
+
+// Duración del partido. El corto es el "set a cuatro" del reglamento: a 4 juegos y, con 4-4, tie-break.
+export const FORMATS = {
+  short: { label: 'Corto', long: 'Un set a 4 juegos', tag: 'A 4 juegos', setGames: 4, setsToWin: 1 },
+  set: { label: '1 set', long: 'Un set', tag: 'A un set', setGames: 6, setsToWin: 1 },
+  best3: { label: '3 sets', long: 'Al mejor de 3 sets', setGames: 6, setsToWin: 2 },
+};
+
+// Qué pasa con 40-40. decidesAt: puntos de cada equipo con los que el siguiente punto decide el juego.
+// Star Point (circuito profesional desde 2026): dos ventajas y, si se vuelve a iguales, punto decisivo.
+export const DEUCE_RULES = {
+  golden: { label: 'Punto de oro', decidesAt: 3 },
+  star: { label: 'Star Point', decidesAt: 5 },
+  advantage: { label: 'Ventaja', decidesAt: Infinity },
+};
+
+// Duración y regla válidas, vengan del menú, de lo guardado en el navegador o de la red.
+export const validFormat = (v, fallback = 'best3') => (Object.hasOwn(FORMATS, v) ? v : fallback);
+export const validDeuce = (v, fallback = 'golden') => (Object.hasOwn(DEUCE_RULES, v) ? v : fallback);
 
 const POINT_LABELS = ['0', '15', '30', '40'];
 const rival = (who) => (who === 'player' ? 'ai' : 'player');
 const zero = () => ({ player: 0, ai: 0 });
 
 export class MatchScore {
-  constructor({ goldenPoint = true, firstServer = 'player' } = {}) {
-    this.goldenPoint = goldenPoint;
+  constructor({ deuce, format, firstServer = 'player' } = {}) {
+    this.deuce = validDeuce(deuce);
+    this.format = validFormat(format);
     this.sets = [];
     this.setsWon = zero();
     this.games = zero();
@@ -28,19 +48,34 @@ export class MatchScore {
     return (this.points.player + this.points.ai) % 2 === 0 ? 'right' : 'left';
   }
 
-  get isGoldenPoint() {
-    return this.goldenPoint && !this.tiebreak && this.points.player === 3 && this.points.ai === 3;
+  // Punto de oro o Star Point: quien lo gana se lleva el juego.
+  get isDecisive() {
+    const { player, ai } = this.points;
+    return !this.tiebreak && player === ai && player === DEUCE_RULES[this.deuce].decidesAt;
   }
 
   get isDeuce() {
-    return !this.goldenPoint && !this.tiebreak && this.points.player >= 3 && this.points.player === this.points.ai;
+    return !this.tiebreak && !this.isDecisive && this.points.player >= 3 && this.points.player === this.points.ai;
   }
 
   get advantage() {
-    if (this.goldenPoint || this.tiebreak) return null;
+    if (this.tiebreak) return null;
     const { player, ai } = this.points;
     if (Math.min(player, ai) < 3 || player === ai) return null;
     return player > ai ? 'player' : 'ai';
+  }
+
+  // Lo que se está jugando, para el marcador.
+  get tag() {
+    if (this.winner) return 'Final';
+    if (this.tiebreak) return 'Tie-break';
+    if (this.isDecisive) return DEUCE_RULES[this.deuce].label;
+    const set = this.setsToWin > 1 ? `Set ${this.sets.length + 1}` : FORMATS[this.format].tag;
+    return this.deuce === 'golden' ? set : `${set} · ${DEUCE_RULES[this.deuce].label}`;
+  }
+
+  get setsToWin() {
+    return FORMATS[this.format].setsToWin;
   }
 
   pointLabel(who) {
@@ -53,7 +88,7 @@ export class MatchScore {
   pointWon(winner) {
     if (this.winner) return { type: 'match', changeEnds: false };
     const loser = rival(winner);
-    const wasGolden = this.isGoldenPoint;
+    const decisive = this.isDecisive;
     this.points[winner]++;
     const p = this.points;
 
@@ -63,14 +98,14 @@ export class MatchScore {
         this.gameServer = rival(this.tiebreakServer);
         return result;
       }
-      return this.#result('point', (p.player + p.ai) % SCORING.TIEBREAK_ENDS_EVERY === 0, wasGolden);
+      return this.#result('point', (p.player + p.ai) % SCORING.TIEBREAK_ENDS_EVERY === 0);
     }
 
-    if (p[winner] >= 4 && (this.goldenPoint || p[winner] - p[loser] >= 2)) {
+    if (decisive || (p[winner] >= 4 && p[winner] - p[loser] >= 2)) {
       this.gameServer = rival(this.gameServer);
-      return { ...this.#gameWon(winner, null), golden: wasGolden };
+      return { ...this.#gameWon(winner, null), decisive };
     }
-    return this.#result('point', false, wasGolden);
+    return this.#result('point', false);
   }
 
   #gameWon(winner, tiebreakPoints) {
@@ -80,29 +115,30 @@ export class MatchScore {
     this.points = zero();
     this.tiebreak = false;
     const changeEnds = (g.player + g.ai) % 2 === 1;
+    const { setGames, setsToWin } = FORMATS[this.format];
 
-    const setOver = tiebreakPoints || (g[winner] >= SCORING.SET_GAMES && g[winner] - g[loser] >= 2);
+    const setOver = tiebreakPoints || (g[winner] >= setGames && g[winner] - g[loser] >= 2);
     if (!setOver) {
-      if (g.player === SCORING.SET_GAMES && g.ai === SCORING.SET_GAMES) {
+      if (g.player === setGames && g.ai === setGames) {
         this.tiebreak = true;
         this.tiebreakServer = this.gameServer;
       }
-      return this.#result('game', changeEnds, false, winner);
+      return this.#result('game', changeEnds, winner);
     }
 
     this.sets.push({ player: g.player, ai: g.ai, tiebreak: tiebreakPoints });
     this.setsWon[winner]++;
     this.games = zero();
-    if (this.setsWon[winner] >= SCORING.SETS_TO_WIN) {
+    if (this.setsWon[winner] >= setsToWin) {
       this.winner = winner;
-      return this.#result('match', false, false, winner);
+      return this.#result('match', false, winner);
     }
-    return this.#result('set', changeEnds, false, winner);
+    return this.#result('set', changeEnds, winner);
   }
 
-  #result(type, changeEnds, golden, winner = null) {
+  #result(type, changeEnds, winner = null) {
     if (changeEnds) this.endsSwapped = !this.endsSwapped;
-    return { type, changeEnds, golden, winner };
+    return { type, changeEnds, winner };
   }
 
   // "6-4 3-6 7-6(5)": el número entre paréntesis son los puntos del perdedor del tie-break.

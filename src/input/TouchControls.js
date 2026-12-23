@@ -1,3 +1,5 @@
+import { enterFullscreen } from '../ui/Fullscreen.js';
+
 // Controles táctiles para móvil: joystick flotante a la izquierda, botones GOLPE y GLOBO a la derecha.
 // No sabe nada del partido: main.js le pasa callbacks y lee move/aim cada frame.
 
@@ -6,6 +8,7 @@ const STICK_DEAD = 0.14;      // zona muerta (fracción del radio)
 const SWIPE_START = 14;       // px de arrastre en el botón para empezar a apuntar
 const SWIPE_FULL = 80;        // px de arrastre hacia delante/atrás que cubre la profundidad de la pista
 const AIM_HOLD = 0.45;        // s que se mantiene el apuntado tras soltar (el golpe sale en ese margen)
+const SERVE_AIM_HOLD = 1.2;   // en el saque dura más: entre soltar y golpear, la bola cae, bota y sube
 const AUTO_AIM = { CROSS: 0.6, X_MAX: 3.4, Z: -7.2 };
 const SWIPE_AIM = { X_MAX: 4.3, Z_DEEP: -9.3, Z_SHORT: -3.5, Z_RANGE: 3.5 };
 // Pasado el borde, el dedo sigue llevando la retícula fuera de la pista (globo o remate por 3 / por 4).
@@ -163,7 +166,7 @@ export class TouchControls {
     h.btn.classList.remove('pressed');
     if (h.aiming) {
       this.aimed = this.#swipeAim(h);
-      this.aimHold = AIM_HOLD;
+      this.aimHold = this.serveLabel ? SERVE_AIM_HOLD : AIM_HOLD;
     }
     this.opts.onHitUp(fire);
   }
@@ -210,12 +213,8 @@ export class TouchControls {
     if (this.active && navigator.vibrate) navigator.vibrate(ms);
   }
 
-  // Pantalla completa y horizontal; solo funciona desde un toque y no en todos los móviles.
   enterFullscreen() {
-    if (!this.active || document.fullscreenElement || !document.documentElement.requestFullscreen) return;
-    document.documentElement.requestFullscreen({ navigationUI: 'hide' })
-      .then(() => screen.orientation?.lock?.('landscape'))
-      .catch(() => {});
+    if (this.active) enterFullscreen();
   }
 
   get portrait() {

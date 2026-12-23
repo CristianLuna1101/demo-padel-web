@@ -1,3 +1,5 @@
+import { CrowdSounds } from './CrowdSounds.js';
+
 // Sonidos de pala, bote, cristal, reja y red sintetizados con Web Audio: no hay archivos que descargar.
 const STORAGE_KEY = 'padel.sonido';
 const MIN_GAP = 0.035;
@@ -7,6 +9,7 @@ export class ImpactSounds {
     this.ctx = null;
     this.muted = localStorage.getItem(STORAGE_KEY) === 'off';
     this.last = {};
+    this.crowd = new CrowdSounds();
   }
 
   // Los navegadores solo dejan sonar audio después de un clic o una tecla.
@@ -23,6 +26,7 @@ export class ImpactSounds {
       this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
       const d = this.noise.getChannelData(0);
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      this.crowd.start(this.ctx, this.master, this.noise);
     }
     if (this.ctx.state === 'suspended') this.ctx.resume();
   }
@@ -52,6 +56,7 @@ export class ImpactSounds {
     else if (kind === 'cristal') this.#glass(vol, t, p);
     else if (kind === 'reja') this.#fence(vol, t, p);
     else if (kind === 'red') this.#net(vol, t);
+    else if (kind === 'diana') this.#chime(vol, t);
   }
 
   #env(dest, t, attack, decay, peak = 1) {
@@ -113,6 +118,12 @@ export class ImpactSounds {
       this.#noise(dest, ti, 'bandpass', 3000 + Math.random() * 1800, 2.5, 0.001, 0.04, 1.6 * (1 - i / (n + 1)));
     }
     this.#tone(dest, t, 'square', 2900, 2700, 0.001, 0.08, 0.08);
+  }
+
+  // Acierto en el modo práctica: dos notas que suben.
+  #chime(dest, t) {
+    this.#tone(dest, t, 'sine', 660, 660, 0.005, 0.16, 0.5);
+    this.#tone(dest, t + 0.09, 'sine', 990, 990, 0.005, 0.28, 0.5);
   }
 
   #net(dest, t) {

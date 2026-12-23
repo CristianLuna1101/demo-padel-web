@@ -1,0 +1,23 @@
+# Pruebas automáticas en cada subida: si un cambio rompe algo, GitHub avisa por correo y con una cruz roja en el commit.
+name: Pruebas
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Reglas, golpes, salas, servidor y página
+        run: npm test
+      - name: El juego en un navegador
+        run: |
+          npm install --no-save playwright-core
+          npm run test:navegador

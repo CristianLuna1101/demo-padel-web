@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { COURT } from '../config/constants.js';
 
 // Pabellón alrededor de la pista: nave con techo y cerchas, gradas con público a los lados y al fondo,
-// y vallas de publicidad. Todo estático, sin sombras y con pocas llamadas de dibujo (mallas fusionadas e instanciadas).
+// y vallas de publicidad. Sin sombras y con pocas llamadas de dibujo (mallas fusionadas e instanciadas).
 export const HALL = { HALF_X: 21, HALF_Z: 25, HEIGHT: 12 };
 const STAND = { ROWS: 7, STEP_H: 0.45, STEP_D: 0.8, GAP: 0.6 };
 const SIDE_STAND_X = COURT.HALF_WIDTH + COURT.OUTSIDE.RUN + 1.6;
@@ -17,6 +17,24 @@ const SHIRTS = [0xe63946, 0x2a9d8f, 0xf4a261, 0xffffff, 0x264653, 0xe9c46a, 0x8e
 const SKINS = [0xe0ac69, 0xc68642, 0x8d5524, 0xf1c27d, 0xffdbac];
 const FILL = 0.62;
 const ADS = ['PÁDEL 3D', 'TORNEO DE INVIERNO', 'CLUB LA RED', 'DEMO PADEL WEB', 'PÁDEL 3D · BETA', 'BANDEJA · GLOBO · REMATE'];
+
+// El público se mueve en el shader: un vaivén suave siempre y saltos cuando celebra. Cada espectador lleva su ritmo.
+const crowdUniforms = { uTime: { value: 0 }, uCheer: { value: 0 }, uFans: { value: 0 } };
+const CHEER_FADE = 2.4;
+function crowdMaterial() {
+  const mat = new THREE.MeshLambertMaterial();
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, crowdUniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uCheer;\nuniform float uFans;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        float ph = fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 43758.5453);
+        float jump = step(ph, uFans) * uCheer * abs(sin(uTime * (4.5 + 2.5 * fract(ph * 7.0)) + ph * 40.0));
+        transformed.y += 0.24 * jump;
+        transformed.x += 0.02 * sin(uTime * (0.5 + ph) + ph * 40.0) * position.y;`);
+  };
+  return mat;
+}
 
 let seed = 11;
 const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -43,6 +61,18 @@ function adTexture(text, hue) {
 }
 
 export class Arena {
+  // level 0..1: con cuánta fuerza celebra. fans 0..1: qué parte del público lo hace.
+  cheer(level, fans = 0.8) {
+    if (level < crowdUniforms.uCheer.value) return;
+    crowdUniforms.uCheer.value = level;
+    crowdUniforms.uFans.value = fans;
+  }
+
+  update(dt) {
+    crowdUniforms.uTime.value += dt;
+    crowdUniforms.uCheer.value = Math.max(0, crowdUniforms.uCheer.value - dt / CHEER_FADE);
+  }
+
   build(scene) {
     const group = new THREE.Group();
     group.name = 'arena';
@@ -149,8 +179,9 @@ export class Arena {
     // Público sentado: cuerpo (con el color de la camiseta) y cabeza.
     const bodyGeo = new THREE.CapsuleGeometry(0.17, 0.42, 2, 6).translate(0, 0.42, 0);
     const headGeo = new THREE.SphereGeometry(0.11, 6, 4).translate(0, 0.92, 0);
-    const bodies = new THREE.InstancedMesh(bodyGeo, new THREE.MeshLambertMaterial(), people.length);
-    const heads = new THREE.InstancedMesh(headGeo, new THREE.MeshLambertMaterial(), people.length);
+    const mat = crowdMaterial();
+    const bodies = new THREE.InstancedMesh(bodyGeo, mat, people.length);
+    const heads = new THREE.InstancedMesh(headGeo, mat, people.length);
     people.forEach((p, i) => {
       const s = 0.9 + rand() * 0.2;
       m.compose(p.pos, q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, p.faceY + (rand() - 0.5) * 0.5), new THREE.Vector3(s, s, s));

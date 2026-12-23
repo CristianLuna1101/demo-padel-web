@@ -40,6 +40,14 @@ export class Impacts {
     return this.sounds.toggleMute();
   }
 
+  get crowd() {
+    return this.sounds.crowd;
+  }
+
+  chime() {
+    this.sounds.play('diana', 0.6, 0, 4);
+  }
+
   // Lo lejano se agranda un poco para que se lea igual en el campo rival.
   #fx(name, pos, opts) {
     const cam = this.camera.position;
@@ -59,7 +67,7 @@ export class Impacts {
     this.#sound('golpe', pos, STRONG.has(shotType) ? 1 : power);
   }
 
-  // kind: 'floor' | 'glass' | 'fence' | 'net' (eventos de stepBall), en la posición de la bola.
+  // kind: 'floor' | 'glass' | 'fence' | 'net' | 'tape' (eventos de stepBall), en la posición de la bola.
   at(kind, pos, speed) {
     const power = Math.min(1, speed / SPEED_REF);
     if (kind === 'floor') {
@@ -79,7 +87,7 @@ export class Impacts {
       }
       else this.#fx('golpe', p, FX.reja);
       this.#sound(kind === 'glass' ? 'cristal' : 'reja', p, power);
-    } else if (kind === 'net') {
+    } else if (kind === 'net' || kind === 'tape') {
       this.#sound('red', pos, power);
     }
   }

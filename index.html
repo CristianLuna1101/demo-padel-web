@@ -8,7 +8,19 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="manifest" href="assets/app.webmanifest?v=2">
   <link rel="apple-touch-icon" href="assets/icono-180.png?v=2">
-  <title>Padel 3D Demo</title>
+  <title>Pádel 3D</title>
+  <meta name="description" content="Pádel en 3D en el navegador: juega contra la IA, practica cada golpe o entra en una sala con tus amigos.">
+  <!-- Lo que se ve al compartir el enlace (WhatsApp, Telegram, redes). La imagen necesita la dirección completa. -->
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="es_ES">
+  <meta property="og:site_name" content="Pádel 3D">
+  <meta property="og:title" content="Pádel 3D">
+  <meta property="og:description" content="Juega en el navegador contra la IA o con tus amigos, en el móvil o en el ordenador.">
+  <meta property="og:image" content="https://cristianluna1101.github.io/demo-padel-web/assets/compartir.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Un jugador de pádel a punto de rematar en una pista con público">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="assets/icono-192.png?v=2">
   <style>
     html, body { margin: 0; padding: 0; overflow: hidden; width: 100%; height: 100%; background: #0d1117; }
@@ -27,7 +39,19 @@
     #score tr.ai .name { color: #6ea0ff; }
     #score-tag { margin-top: 4px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.6; text-align: right; }
     #hud.in-menu > :not(.screen) { display: none; }
-    .screen { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(13, 17, 23, 0.55); pointer-events: auto; }
+    /* Modo práctica: en vez del marcador, el ejercicio y la racha. */
+    #practice { position: absolute; top: 14px; left: 14px; max-width: 300px; padding: 10px 14px; background: rgba(13, 17, 23, 0.78); border-radius: 10px; }
+    #hud:not(.practice) #practice, #hud.practice #score { display: none; }
+    #practice-name { font-size: 16px; font-weight: 700; color: #4ade80; }
+    #practice .counts { display: flex; gap: 14px; margin: 4px 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+    #practice .counts span { opacity: 0.75; }
+    #practice .counts b { font-size: 17px; }
+    #practice p { margin: 0; font-size: 12px; line-height: 1.4; opacity: 0.7; }
+    .drills { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 14px 0; }
+    .panel .drills button { padding: 8px 12px; text-align: left; }
+    .drills small { display: block; margin-top: 2px; font-size: 12px; opacity: 0.6; }
+    .screen { position: fixed; inset: 0; display: flex; align-items: flex-start; justify-content: center; overflow-y: auto; background: rgba(13, 17, 23, 0.55); pointer-events: auto; }
+    .screen > .panel { margin: auto; }
     .screen[hidden] { display: none; }
     .panel { min-width: 320px; padding: 26px 30px; background: rgba(13, 17, 23, 0.92); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 14px; text-align: center; }
     .panel h1 { margin: 0 0 6px; font-size: 30px; }
@@ -40,43 +64,75 @@
     .panel button.primary { margin-top: 22px; padding: 11px 34px; font-weight: 700; background: #ff6b75; border-color: #ff6b75; }
     .panel .stack { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
     .panel .hint { margin-top: 14px; font-size: 12px; opacity: 0.5; }
+    #over-stats[hidden] { display: none; }
+    #over-stats { margin-top: 14px; font-size: 14px; }
+    #over-stats table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    #over-stats td, #over-stats th { padding: 3px 8px; }
+    #over-stats th { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+    #over-stats th:first-child { color: #ff6b75; }
+    #over-stats th:last-child { color: #6ea0ff; }
+    #over-stats.guest th:first-child { color: #6ea0ff; }
+    #over-stats.guest th:last-child { color: #ff6b75; }
+    #over-stats td { font-weight: 700; white-space: nowrap; }
+    #over-stats td:nth-child(2) { font-weight: 400; opacity: 0.7; }
+    #over-stats p { font-size: 13px; }
     #over-sets { font-size: 26px; font-weight: 700; word-spacing: 10px; font-variant-numeric: tabular-nums; }
     #banner { position: absolute; top: 22%; left: 50%; transform: translateX(-50%); padding: 10px 22px; background: rgba(13, 17, 23, 0.7); border-radius: 10px; font-size: 22px; font-weight: 600; white-space: nowrap; transition: opacity 0.2s; }
     #banner:empty { opacity: 0; }
+    #serve-hint { position: absolute; bottom: 124px; left: 50%; transform: translateX(-50%); padding: 4px 12px; background: rgba(13, 17, 23, 0.6); border-radius: 8px; font-size: 14px; white-space: nowrap; }
+    #serve-hint:empty { display: none; }
     #difficulty { position: absolute; top: 14px; right: 14px; padding: 6px 12px; background: rgba(13, 17, 23, 0.72); border-radius: 8px; font-size: 13px; color: #6ea0ff; }
     #controls { position: absolute; left: 14px; bottom: 12px; font-size: 12px; opacity: 0.6; line-height: 1.5; transition: opacity 0.4s; }
     #controls.hidden { opacity: 0; }
     #controls-hint { position: absolute; left: 14px; bottom: 12px; font-size: 12px; opacity: 0.45; transition: opacity 0.4s; }
     #controls:not(.hidden) + #controls-hint { opacity: 0; }
-    #hud.in-over #banner, #hud.in-over #shot { display: none; }
+    #hud.in-over #banner, #hud.in-over #shot, #hud.in-over #serve-hint { display: none; }
     #shot { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); padding: 4px 14px; background: rgba(13, 17, 23, 0.6); border-radius: 8px; font-size: 15px; font-weight: 600; white-space: nowrap; transition: opacity 0.15s; }
     #shot:empty { opacity: 0; }
     #charge { position: absolute; bottom: 104px; left: 50%; transform: translateX(-50%); width: 180px; height: 8px; background: rgba(13, 17, 23, 0.7); border-radius: 4px; opacity: 0; transition: opacity 0.15s; }
     #charge.active { opacity: 1; }
     #charge-fill { width: 0; height: 100%; background: linear-gradient(90deg, #ffd166, #ff6b75); border-radius: 4px; }
     #charge .tick { position: absolute; top: -3px; width: 2px; height: 14px; background: #fff; opacity: 0.8; }
+    /* Saque: verde hasta donde es seguro y rojo donde empieza a fallar. */
+    #charge.serve { height: 10px; background: linear-gradient(90deg, rgba(74, 222, 128, 0.25) var(--safe), rgba(255, 70, 80, 0.45) var(--safe)); }
+    #charge.serve #charge-fill { background: linear-gradient(90deg, #4ade80 var(--safe), #ffd166 var(--safe), #ff4650); background-size: 180px 100%; }
+    #charge.serve .tick { display: none; }
     #score.guest tr.player .name { color: #6ea0ff; }
     #score.guest tr.ai .name { color: #ff6b75; }
     .menu-panel { position: relative; }
+    /* Aviso de carga (src/start.js): fuera del panel, para que al desaparecer no se muevan los botones. */
+    #boot { position: absolute; top: 100%; left: 0; right: 0; margin-top: 8px; font-size: 13px; color: #c9d1d9; }
+    #boot[hidden], #boot-retry, .boot-failed .menu-go, .boot-failed .menu-panel .hint, .boot-failed .boot-spin { display: none; }
+    #boot.can-retry #boot-retry, .boot-failed #boot-retry { display: inline-block; }
+    .panel #boot-retry { margin: 8px auto 0; }
+    #boot.can-retry #boot-retry { margin: 0 0 0 10px; padding: 4px 12px; }
+    .boot-failed #boot { position: static; max-width: 46ch; margin: 16px auto 0; font-size: 15px; }
+    .boot-failed #boot-text { display: block; }
+    .boot-spin { display: inline-block; width: 11px; height: 11px; margin-right: 8px; vertical-align: -1px; border: 2px solid rgba(255, 255, 255, 0.25); border-top-color: #ffd166; border-radius: 50%; animation: spin 0.9s linear infinite; }
+    .panel button.waiting { animation: waiting 1.1s ease-in-out infinite alternate; }
+    @keyframes waiting { to { opacity: 0.55; } }
     .panel button.fs-btn { position: absolute; top: 10px; right: 10px; margin: 0; padding: 6px; line-height: 0; border-radius: 8px; opacity: 0.8; }
     .fs-btn .fs-off, .fs-btn.on .fs-on, .panel button.fs-btn[hidden] { display: none; }
     .fs-btn.on .fs-off { display: inline; }
     /* Aviso emergente de iPhone: Safari no tiene pantalla completa, se juega desde la pantalla de inicio. */
     .screen.ios-tip { z-index: 20; background: rgba(13, 17, 23, 0.75); }
-    .ios-tip .panel { max-width: 360px; min-width: 0; margin: 12px; padding: 20px 22px; text-align: left; }
+    .ios-tip .panel { max-width: 360px; min-width: 0; padding: 20px 22px; text-align: left; }
     .ios-tip h1 { font-size: 20px; text-align: center; }
     .ios-tip ol { margin: 12px 0 0; padding-left: 22px; font-size: 14px; line-height: 1.5; color: #c9d1d9; }
     .ios-tip li { margin-bottom: 6px; }
     .ios-tip svg { vertical-align: -3px; color: #6ea0ff; }
     .ios-tip .panel button.primary { display: block; margin: 14px auto 0; }
     .panel button.online { margin-top: 10px; padding: 9px 26px; font-weight: 700; background: #2563eb; border-color: #6ea0ff; }
-    #online { overflow-y: auto; align-items: flex-start; }
-    .online-panel { width: 380px; margin: auto; }
+    .online-panel { width: 380px; }
     .online-panel section[hidden] { display: none; }
     .online-panel input { font: inherit; font-size: 22px; width: 7ch; padding: 6px 10px; text-align: center; letter-spacing: 0.2em; text-transform: uppercase; color: #fff; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 8px; }
     .panel .status { min-height: 1.3em; color: #ffd166; }
     .online-panel .back { margin-top: 18px; }
     .room-mode { margin-top: 14px; }
+    .panel .room-rules[hidden] { display: none; }
+    .room-go { align-items: center; margin-top: 10px; }
+    .panel .room-go button, .panel .room-go button.primary, .panel .room-go .hint { margin: 0; }
+    .panel .room-go .hint[hidden], .panel .room-go button[hidden] { display: none; }
     .teams { display: flex; gap: 12px; margin: 12px 0 8px; }
     .team { flex: 1; min-width: 0; padding: 6px 10px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.05); }
     .team h2 { margin: 2px 0 6px; }
@@ -135,19 +191,34 @@
     .t-btn.pressed { transform: scale(0.93); border-color: #fff; filter: brightness(1.3); }
     .t-pause { position: absolute; top: calc(env(safe-area-inset-top) + 12px); right: calc(env(safe-area-inset-right) + 12px); width: 44px; height: 44px; pointer-events: auto; font: 700 14px system-ui, sans-serif; color: #fff; background: rgba(13, 17, 23, 0.72); border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 10px; }
     body.touch #difficulty { right: calc(env(safe-area-inset-right) + 66px); }
-    body.touch #score { left: calc(env(safe-area-inset-left) + 14px); }
+    body.touch #score, body.touch #practice { left: calc(env(safe-area-inset-left) + 14px); }
+    body.touch #practice { max-width: 200px; padding: 8px 12px; }
     body.touch #controls-hint, body.touch .desk, body:not(.touch) .touch-only, body.touch .hint.keys { display: none; }
-    body.touch #controls { left: 50%; bottom: auto; top: 34%; transform: translateX(-50%); width: min(520px, 60vw); font-size: 11px; text-align: center; padding: 8px 12px; background: rgba(13, 17, 23, 0.6); border-radius: 10px; opacity: 0.9; }
+    @media (pointer: coarse) { .hint.keys { display: none; } }
+    /* La ayuda, en el hueco que dejan la palanca y los botones. */
+    body.touch #controls { left: calc(50% - 19px); bottom: auto; top: 34%; transform: translateX(-50%); width: min(520px, calc(100vw - 390px - env(safe-area-inset-left) - env(safe-area-inset-right))); font-size: 11px; text-align: center; padding: 8px 12px; background: rgba(13, 17, 23, 0.6); border-radius: 10px; opacity: 0.9; }
     body.touch #controls.hidden { opacity: 0; }
+    /* El aviso, arriba del todo: más abajo taparía al rival y el cuadro al que se saca. */
+    body.touch #banner { --free: calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right)); z-index: 1; top: calc(env(safe-area-inset-top) + 8px); box-sizing: border-box; width: max-content; max-width: max(180px, calc(var(--free) - 460px)); padding: 5px 14px; font-size: 16px; line-height: 1.25; text-align: center; white-space: normal; }
+    body.touch #hud.practice #banner { max-width: max(150px, calc(var(--free) - 500px)); }
+    body.touch #serve-hint { bottom: calc(env(safe-area-inset-bottom) + 10px); font-size: 12px; }
     body.touch #charge { bottom: calc(env(safe-area-inset-bottom) + 160px); }
+    body.touch #charge.serve { bottom: calc(env(safe-area-inset-bottom) + 42px); }
     #rotate { position: fixed; inset: 0; align-items: center; justify-content: center; text-align: center; background: #0d1117; pointer-events: auto; font-size: 18px; z-index: 10; }
     .rotate-icon { font-size: 54px; animation: rotate-phone 1.6s ease-in-out infinite; }
     @keyframes rotate-phone { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
     @media (orientation: portrait) { body.touch #hud:not(.in-menu) #rotate { display: flex; } }
+    /* Móvil estrecho en vertical: que ningún panel sea más ancho que la pantalla. */
+    @media (max-width: 420px) {
+      .panel { box-sizing: border-box; min-width: 0; max-width: 100%; padding: 22px 16px; }
+    }
     /* Pantallas bajas (móvil en horizontal): menús más compactos y con scroll si no caben. */
+    @media (max-height: 600px) and (min-width: 560px) {
+      .opts { display: grid; grid-template-columns: auto auto; column-gap: 26px; }
+      .opts .row { gap: 6px; }
+    }
     @media (max-height: 500px) {
-      .screen { overflow-y: auto; align-items: flex-start; }
-      .screen > .panel { margin: auto; padding: 12px 22px; }
+      .screen > .panel { padding: 12px 22px; }
       .panel h1 { font-size: 22px; margin-bottom: 2px; }
       .panel h2 { margin: 8px 0 5px; }
       .panel p { margin: 3px 0; font-size: 14px; }
@@ -161,6 +232,14 @@
       .teams { margin: 6px 0; }
       .online-panel .back { margin-top: 8px; }
       .online-panel .loader { margin: 6px 0; }
+      .drills { grid-template-columns: repeat(4, 1fr); gap: 6px; }
+      .panel .drills button { padding: 6px 10px; }
+      #practice p { font-size: 11px; }
+    }
+    /* Final del partido en pantallas bajas: resultado y botones a la izquierda, datos a la derecha. */
+    @media (max-height: 600px) and (min-width: 560px) {
+      .over-panel { display: grid; grid-template-columns: auto auto; column-gap: 26px; align-items: center; }
+      #over-stats { grid-column: 2; grid-row: 1 / span 2; margin-top: 0; font-size: 13px; }
     }
     /* La sala en pantallas bajas: más compacta y, si hay ancho, en dos columnas (el código a la izquierda;
        los equipos y Empezar a la derecha) para que se vea entera. */
@@ -178,18 +257,65 @@
       .room-mode { margin-top: 0; }
     }
   </style>
-  <link rel="preload" href="assets/modelos/jugador.glb" as="fetch" type="model/gltf-binary" crossorigin>
+  <link rel="preload" href="assets/modelos/jugador.glb?v=2" as="fetch" type="model/gltf-binary" crossorigin>
   <script type="importmap">
     {
       "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js",
         "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
       }
     }
   </script>
+  <!-- Módulos del juego, para descargarlos a la vez (npm run precarga) -->
+  <link rel="modulepreload" href="src/start.js">
+  <link rel="modulepreload" href="src/ui/Menu.js">
+  <link rel="modulepreload" href="src/config/options.js">
+  <link rel="modulepreload" href="src/game/Scoring.js">
+  <link rel="modulepreload" href="src/ui/Fullscreen.js">
+  <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js">
+  <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/controls/OrbitControls.js">
+  <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/utils/BufferGeometryUtils.js">
+  <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/environments/RoomEnvironment.js">
+  <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/loaders/GLTFLoader.js">
+  <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/meshopt_decoder.module.js">
+  <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/utils/SkeletonUtils.js">
+  <link rel="modulepreload" href="src/main.js">
+  <link rel="modulepreload" href="src/scene/Arena.js">
+  <link rel="modulepreload" href="src/config/constants.js">
+  <link rel="modulepreload" href="src/scene/Practice3D.js">
+  <link rel="modulepreload" href="src/game/Practice.js">
+  <link rel="modulepreload" href="src/physics/PhysicsEngine.js">
+  <link rel="modulepreload" href="src/game/ShotPlanner.js">
+  <link rel="modulepreload" href="src/game/MatchManager.js">
+  <link rel="modulepreload" href="src/game/MatchStats.js">
+  <link rel="modulepreload" href="src/game/Serve.js">
+  <link rel="modulepreload" href="src/scene/Confetti.js">
+  <link rel="modulepreload" href="src/scene/CourtLights.js">
+  <link rel="modulepreload" href="src/scene/CourtBuilder.js">
+  <link rel="modulepreload" href="src/scene/BallMesh.js">
+  <link rel="modulepreload" href="src/scene/PlayerMesh.js">
+  <link rel="modulepreload" href="src/scene/BasicPlayerMesh.js">
+  <link rel="modulepreload" href="src/scene/AimMarker.js">
+  <link rel="modulepreload" href="src/scene/Impacts.js">
+  <link rel="modulepreload" href="src/scene/ImpactEffects.js">
+  <link rel="modulepreload" href="src/audio/ImpactSounds.js">
+  <link rel="modulepreload" href="src/audio/CrowdSounds.js">
+  <link rel="modulepreload" href="src/entities/Player.js">
+  <link rel="modulepreload" href="src/game/CourtBounds.js">
+  <link rel="modulepreload" href="src/entities/AIController.js">
+  <link rel="modulepreload" href="src/entities/MirroredAI.js">
+  <link rel="modulepreload" href="src/game/TeamCoordinator.js">
+  <link rel="modulepreload" href="src/ui/MatchSummary.js">
+  <link rel="modulepreload" href="src/game/ShotAssist.js">
+  <link rel="modulepreload" href="src/scene/ShotMarker.js">
+  <link rel="modulepreload" href="src/input/TouchControls.js">
+  <link rel="modulepreload" href="src/net/OnlineLobby.js">
+  <link rel="modulepreload" href="src/net/NetClient.js">
+  <link rel="modulepreload" href="src/net/OnlineView.js">
+  <!-- Fin de los módulos -->
 </head>
 <body>
-  <div id="hud">
+  <div id="hud" class="in-menu">
     <div id="score">
       <table>
         <tr class="player"><td class="serve" id="serve-player"></td><td class="name" id="name-player">Jugador</td><td class="sets" id="sets-player"></td><td class="games" id="games-player">0</td><td class="points" id="points-player">0</td></tr>
@@ -197,15 +323,22 @@
       </table>
       <div id="score-tag"></div>
     </div>
+    <div id="practice">
+      <div id="practice-name"></div>
+      <div class="counts"><span>Racha <b id="practice-streak">0</b></span><span>Mejor <b id="practice-best">0</b></span><span>Dianas <b id="practice-bulls">0</b></span></div>
+      <p id="practice-tip"></p>
+    </div>
     <div id="banner"></div>
+    <div id="serve-hint"></div>
     <div id="difficulty"></div>
     <div id="shot"></div>
     <div id="charge"><div id="charge-fill"></div><div class="tick" id="charge-remate"></div><div class="tick" id="charge-kill"></div></div>
     <div id="controls" class="hidden">
-      <span class="touch-only">Mitad izquierda: arrastra el dedo para moverte · GOLPE: mantén para cargar, suelta para golpear<br>
-      Desliza al soltar para apuntar · GLOBO, DEJADA y PARED (contrapared) igual · Bola alta: bandeja o remate solos<br>
-      Para sacar toca SAQUE (el mismo botón) · ❚❚: pausa</span>
+      <span class="touch-only">Mitad izquierda: arrastra el dedo para moverte<br>
+      GOLPE: mantén para cargar, desliza para apuntar y suelta · GLOBO, DEJADA y PARED (contrapared), igual<br>
+      Bola alta: bandeja o remate solos · Saque: con más fuerza va más rápido, pero puede irse fuera</span>
       <span class="desk">WASD: Mover | Ratón: Apuntar | Mantén clic para cargar potencia<br>
+      Saque: mantén clic o Espacio y suelta; con más fuerza va más rápido, pero puede irse fuera<br>
       Clic Izq: Golpe | Bola alta: Bandeja (carga corta) · Remate (carga larga) · x3/x4 (carga máx. junto a la red)<br>
       Clic Der: Globo | Shift + Clic Izq: Dejada | Q + Clic: Contrapared<br>
       C: Cámara | H: Ayuda de bote/pared | 1/2/3: Dificultad IA | M: Sonido | Esc/P: Pausa | F1: Ocultar esta ayuda</span>
@@ -217,24 +350,43 @@
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path class="fs-on" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><path class="fs-off" d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>
         </button>
         <h1>Pádel 3D</h1>
-        <p>Partido al mejor de 3 sets contra la IA, individual o por parejas</p>
-        <h2>Dificultad</h2>
-        <div class="row">
-          <button data-level="easy">Fácil</button><button data-level="medium">Medio</button><button data-level="hard">Difícil</button>
-        </div>
-        <h2>Modalidad</h2>
-        <div class="row">
-          <button data-mode="singles">Individual</button><button data-mode="doubles">Dobles (2 contra 2)</button>
-        </div>
-        <h2>Punto de oro</h2>
-        <div class="row">
-          <button data-golden="on">Sí</button><button data-golden="off">No (ventaja)</button>
+        <p>Contra la IA, individual o por parejas</p>
+        <div class="opts">
+          <div>
+            <h2>Dificultad</h2>
+            <div class="row" data-option="level">
+              <button data-value="easy">Fácil</button><button data-value="medium">Medio</button><button data-value="hard">Difícil</button>
+            </div>
+          </div>
+          <div>
+            <h2>Modalidad</h2>
+            <div class="row" data-option="doubles">
+              <button data-value="false">Individual</button><button data-value="true">Dobles</button>
+            </div>
+          </div>
+          <div>
+            <h2>Duración</h2>
+            <div class="row" data-option="format">
+              <button data-value="short" title="Un set a 4 juegos">Corto</button><button data-value="set">1 set</button><button data-value="best3" title="Al mejor de 3 sets">3 sets</button>
+            </div>
+          </div>
+          <div>
+            <h2>Con 40-40</h2>
+            <div class="row" data-option="deuce">
+              <button data-value="golden" title="El siguiente punto decide el juego">Punto de oro</button><button data-value="star" title="Dos ventajas y, si siguen iguales, un punto decide el juego">Star Point</button><button data-value="advantage" title="Hay que ganar dos puntos seguidos">Ventaja</button>
+            </div>
+          </div>
         </div>
         <div class="menu-go">
           <button class="primary" data-action="start">Empezar</button>
-          <div><button class="online" data-action="online">Jugar online</button></div>
+          <div class="row"><button class="online" data-action="drills">Práctica</button><button class="online" data-action="online">Jugar online</button></div>
         </div>
         <div class="hint keys">Enter: empezar · 1/2/3: dificultad</div>
+        <div id="boot" role="status">
+          <span class="boot-spin"></span><span id="boot-text">Cargando el juego…</span>
+          <button id="boot-retry" type="button" onclick="location.reload()">Reintentar</button>
+          <noscript>Activa JavaScript en el navegador para jugar.</noscript>
+        </div>
       </div>
     </div>
     <div class="screen ios-tip" id="ios-tip" hidden>
@@ -249,6 +401,14 @@
           <li>Abre <b>Pádel 3D</b> desde el nuevo icono: se juega a pantalla completa, sin barras.</li>
         </ol>
         <button class="primary" data-action="iosTipClose" type="button">Entendido</button>
+      </div>
+    </div>
+    <div class="screen" id="drills" hidden>
+      <div class="panel">
+        <h1>Práctica</h1>
+        <p>Elige un golpe y repítelo las veces que quieras</p>
+        <div class="drills" id="drill-list"></div>
+        <button data-action="menu">Volver al menú</button>
       </div>
     </div>
     <div class="screen" id="online" hidden>
@@ -281,6 +441,7 @@
               <div class="room-code" id="room-code"></div>
               <button data-online="copy">Copiar enlace de la sala</button>
               <label class="name-field">Tu nombre <input class="player-name" maxlength="16" placeholder="Jugador" autocomplete="nickname" spellcheck="false"></label>
+              <div class="row room-rules"><button data-online="format"></button><button data-online="deuce"></button></div>
             </div>
             <div>
               <div class="row room-mode"><button data-online="mode-1v1">1 contra 1</button><button data-online="mode-2v2">2 contra 2</button></div>
@@ -290,9 +451,11 @@
               </div>
               <div class="row"><button data-online="switch">Cambiar de equipo</button><button data-online="bots">Completar con bots: No</button></div>
               <p class="status" id="waiting-status"></p>
-              <button class="primary" data-online="start">Empezar</button>
-              <p class="hint" id="room-host-wait">El anfitrión empezará la partida</p>
-              <button class="back" data-online="cancel">Salir de la sala</button>
+              <div class="row room-go">
+                <button class="primary" data-online="start">Empezar</button>
+                <p class="hint" id="room-host-wait">El anfitrión empezará la partida</p>
+                <button class="back" data-online="cancel">Salir de la sala</button>
+              </div>
             </div>
           </div>
         </section>
@@ -320,6 +483,7 @@
           <button class="selected" data-action="resume">Reanudar</button>
           <button data-action="sound" id="sound-btn"></button>
           <button data-action="restart" id="pause-restart">Reiniciar partido</button>
+          <button data-action="drills" id="pause-drills">Cambiar de ejercicio</button>
           <button data-action="menu">Salir al menú</button>
         </div>
         <div class="hint keys">Esc / P: reanudar</div>
@@ -337,11 +501,14 @@
       </div>
     </div>
     <div class="screen" id="over" hidden>
-      <div class="panel">
-        <h1 id="over-title"></h1>
-        <div id="over-sets"></div>
-        <p id="over-detail"></p>
-        <p class="status" id="over-status"></p>
+      <div class="panel over-panel">
+        <div>
+          <h1 id="over-title"></h1>
+          <div id="over-sets"></div>
+          <p id="over-detail"></p>
+          <p class="status" id="over-status"></p>
+        </div>
+        <div id="over-stats" hidden><table></table><p></p></div>
         <div class="stack">
           <button class="selected" data-action="rematch" id="rematch">Revancha</button>
           <button data-action="menu">Menú principal</button>
@@ -349,6 +516,7 @@
       </div>
     </div>
   </div>
-  <script type="module" src="./src/main.js"></script>
+  <!-- Si ni el arranque se puede descargar, el aviso de error sale igual. -->
+  <script type="module" src="./src/start.js" onerror="document.body.classList.add('boot-failed'); document.getElementById('boot-text').textContent = 'No se ha podido cargar el juego. Comprueba la conexión a internet y vuelve a intentarlo.'"></script>
 </body>
 </html>

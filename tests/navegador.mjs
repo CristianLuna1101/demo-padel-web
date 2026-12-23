@@ -1,0 +1,100 @@
+// Prueba en un navegador de verdad: el juego carga, se practica, se juega contra la IA y se entra en una sala online.
+// Necesita Chrome y playwright-core, que no forman parte del proyecto:
+//   npm install --no-save playwright-core
+//   npm run test:navegador
+// CHROME: ruta del navegador, si no es la habitual. THREE_DIR: copia local de three.js, para probar sin internet.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import net from 'node:net';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const { CHROME, THREE_DIR } = process.env;
+const CDN = /^https:\/\/cdn\.jsdelivr\.net\/npm\/three@[\d.]+\//;
+const errors = [];
+const step = (text) => console.log(`- ${text}`);
+
+const port = await new Promise((resolve) => {
+  const probe = net.createServer().listen(0, () => {
+    const { port: free } = probe.address();
+    probe.close(() => resolve(free));
+  });
+});
+const server = spawn(process.execPath, ['server/server.js'], { cwd: ROOT, env: { ...process.env, PORT: port } });
+server.stderr.on('data', (d) => errors.push(`servidor: ${d}`));
+await new Promise((resolve) => server.stdout.once('data', resolve));
+
+const browser = await chromium.launch({
+  ...(CHROME ? { executablePath: CHROME } : { channel: 'chrome' }),
+  // Sin tarjeta gráfica: WebGL por software.
+  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+});
+
+async function openGame(path = '/') {
+  const context = await browser.newContext({ viewport: { width: 640, height: 400 } });
+  const page = await context.newPage();
+  page.setDefaultTimeout(60000);
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  page.modules = [];
+  page.on('request', (r) => r.resourceType() === 'script' && page.modules.push(r.url()));
+  if (THREE_DIR) await page.route(CDN, async (route) => route.fulfill({ contentType: 'text/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: await readFile(join(THREE_DIR, route.request().url().replace(CDN, ''))) }));
+  await page.goto(`http://localhost:${port}${path}`);
+  await page.waitForSelector('#boot', { state: 'hidden' });
+  return page;
+}
+const playing = (page) => page.waitForSelector('#hud.playing', { state: 'attached' });
+const pauseAndLeave = async (page) => {
+  await page.keyboard.press('Escape');
+  await page.click('#pause [data-action="menu"]');
+};
+
+try {
+  step('El juego carga y el menú sale entero');
+  const page = await openGame();
+  const listed = await page.$$eval('link[rel="modulepreload"]', (links) => links.map((l) => l.href));
+  const unlisted = page.modules.filter((url) => !listed.includes(url) && !url.includes('/effekseer/'));
+  assert.deepEqual(unlisted, [], 'módulos que faltan en la lista de precarga: npm run precarga');
+
+  step('Modo práctica');
+  await page.click('[data-action="drills"]');
+  assert.equal(await page.locator('#drill-list button').count(), 8);
+  await page.click('#drill-list button');
+  await playing(page);
+  assert.equal(await page.textContent('#practice-name'), 'Golpe');
+  await pauseAndLeave(page);
+
+  step('Partido contra la IA: sacar y jugar un punto');
+  await page.click('[data-value="short"]');
+  await page.click('[data-action="start"]');
+  await playing(page);
+  await page.waitForFunction(() => document.getElementById('banner').textContent === 'Tu saque');
+  await page.keyboard.down('Space');
+  await page.waitForSelector('#charge.serve.active');
+  await page.keyboard.up('Space');
+  await page.waitForFunction(() => document.getElementById('banner').textContent === '');
+  await page.waitForFunction(() => /Punto|Falta|se repite/.test(document.getElementById('banner').textContent));
+  await pauseAndLeave(page);
+
+  step('Sala online con dos personas');
+  await page.click('[data-action="online"]');
+  await page.fill('[data-step="lobby"] .player-name', 'Ana');
+  await page.click('[data-online="create"]');
+  await page.waitForSelector('#room-code', { state: 'visible' });
+  const code = (await page.textContent('#room-code')).trim();
+  assert.match(code, /^[A-Z]{4}$/);
+  const guest = await openGame(`/?sala=${code}`);
+  await page.waitForFunction(() => !document.querySelector('[data-online="start"]').disabled);
+  await page.click('[data-online="start"]');
+  await Promise.all([playing(page), playing(guest)]);
+  assert.match(await guest.textContent('#name-ai'), /Ana/);
+
+  assert.deepEqual(errors, []);
+  console.log('Todo bien');
+} finally {
+  await browser.close();
+  server.kill();
+}

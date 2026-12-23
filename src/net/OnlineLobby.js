@@ -1,4 +1,5 @@
 import { NetClient, resolveServerUrls, blockedFallbackUrl } from './NetClient.js';
+import { FORMATS, DEUCE_RULES } from '../game/Scoring.js';
 
 // Pantallas del modo online: carga del servidor, crear o unirse a una sala y avisos.
 const TIPS = [
@@ -53,16 +54,21 @@ function saveSeat(seat) {
   }
 }
 
+// La opción siguiente a la elegida: cada toque del anfitrión pasa a la que viene después.
+function nextKey(table, key) {
+  const keys = Object.keys(table);
+  return keys[(keys.indexOf(key) + 1) % keys.length];
+}
+
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export class OnlineLobby {
-  constructor({ onShow, onStart, onExit, getGolden, getLevel }) {
-    this.getLevel = getLevel;
+  constructor({ onShow, onStart, onExit, getOptions }) {
+    this.getOptions = getOptions;
     this.onShow = onShow;
     this.onStart = onStart;
     this.onExit = onExit;
-    this.getGolden = getGolden;
     this.net = null;
     this.seat = null;
     this.code = null;
@@ -113,10 +119,13 @@ export class OnlineLobby {
   #action(a) {
     if (a === 'create') {
       this.#status('lobby-status', 'Creando sala…');
-      return this.net?.send({ t: 'create', golden: this.getGolden(), level: this.getLevel(), name: this.name.trim() });
+      const { deuce, format, level } = this.getOptions();
+      return this.net?.send({ t: 'create', deuce, format, golden: deuce !== 'advantage', level, name: this.name.trim() });
     }
     if (a === 'mode-1v1' || a === 'mode-2v2') return this.net?.send({ t: 'config', mode: a.slice(5) });
     if (a === 'bots') return this.net?.send({ t: 'config', bots: !this.room?.bots });
+    if (a === 'format') return this.net?.send({ t: 'config', format: nextKey(FORMATS, this.room?.format) });
+    if (a === 'deuce') return this.net?.send({ t: 'config', deuce: nextKey(DEUCE_RULES, this.room?.deuce) });
     if (a === 'switch') return this.net?.send({ t: 'switch' });
     if (a === 'start') return this.net?.send({ t: 'start' });
     if (a === 'join') return this.#join($('join-code').value);
@@ -323,6 +332,13 @@ export class OnlineLobby {
     botsBtn.disabled = !m.host;
     botsBtn.classList.toggle('selected', m.bots);
     botsBtn.textContent = m.bots ? 'Completar con bots: Sí' : 'Completar con bots: No';
+    // Duración y regla del 40-40. Un servidor de antes no las manda.
+    this.screen.querySelector('.room-rules').hidden = !m.format;
+    for (const [what, table, title] of [['format', FORMATS, 'Duración'], ['deuce', DEUCE_RULES, '40-40']]) {
+      const b = this.screen.querySelector(`[data-online="${what}"]`);
+      b.textContent = `${title}: ${table[m[what]]?.label ?? ''}`;
+      b.disabled = !m.host;
+    }
     for (const team of ['p', 'a']) {
       const list = $(`team-${team}`);
       list.textContent = '';

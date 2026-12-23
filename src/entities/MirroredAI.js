@@ -43,6 +43,10 @@ export class MirroredAI {
     this.ai.newPoint();
   }
 
+  serveChoice(second, boxSign) {
+    return this.ai.serveChoice(second, boxSign);
+  }
+
   #syncView(ball) {
     const v = this.view;
     Object.assign(v, ball, { pos: flip(ball.pos), vel: flip(ball.vel), lastHitBy: TEAM_VIEW[ball.lastHitBy] ?? null });

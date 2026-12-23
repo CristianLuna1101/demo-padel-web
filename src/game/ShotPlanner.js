@@ -29,6 +29,7 @@ export const MISS = { NET_Y: [0.15, 0.7], NET_X: 4.5, NET_SPEED: 20, LONG_Z: [10
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 const rand = ([min, max]) => min + Math.random() * (max - min);
+const touchesNet = (s) => s.events.includes('net') || s.events.includes('tape');
 
 export function solveFlight(from, target, t) {
   const g = PHYSICS.GRAVITY;
@@ -182,7 +183,7 @@ function killExitAt(from, vel, spin, side, dt) {
   const sim = simBall(from, vel, spin);
   let prevZ = from.z;
   for (const s of predictTrajectory(sim, SIM_HORIZON, dt)) {
-    if (s.events.includes('net')) return null;
+    if (touchesNet(s)) return null;
     if (Math.sign(prevZ) !== Math.sign(s.z) && s.y < SAFE_NET_Y) return null;
     prevZ = s.z;
     // Sin pared antes del bote ni reja después (el rebote en la reja es aleatorio).
@@ -203,7 +204,7 @@ function contraLanding(from, vel, side) {
   let walls = 0;
   let prevZ = from.z;
   for (const s of predictTrajectory(sim, SIM_HORIZON, SIM_DT)) {
-    if (s.events.includes('net') || s.events.includes('exit') || !s.active) return null;
+    if (touchesNet(s) || s.events.includes('exit') || !s.active) return null;
     if (s.walls > walls) {
       walls = s.walls;
       if (s.wall.type === 'fence' || s.wall.side !== side || s.bounces > 0) return null;
@@ -248,7 +249,7 @@ function planContrapared(from, aim, side) {
 function outsideLanding(from, vel, side, dt) {
   const sim = simBall(from, vel, null);
   for (const s of predictTrajectory(sim, SIM_HORIZON, dt)) {
-    if (s.events.includes('net') || s.walls > 0 || !s.active) return null;
+    if (touchesNet(s) || s.walls > 0 || !s.active) return null;
     if (s.bounces > 0) {
       const inside = Math.abs(s.x) < COURT.HALF_WIDTH - 0.1 && Math.abs(s.z) < COURT.HALF_LENGTH - 0.1;
       return inside && Math.sign(s.z) === -side ? { x: s.x, z: s.z } : null;
