@@ -48,6 +48,10 @@ export class Impacts {
     this.sounds.play('diana', 0.6, 0, 4);
   }
 
+  message() {
+    this.sounds.play('mensaje', 0.5, 0, 4);
+  }
+
   // Lo lejano se agranda un poco para que se lea igual en el campo rival.
   #fx(name, pos, opts) {
     const cam = this.camera.position;

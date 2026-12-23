@@ -57,6 +57,7 @@ export class ImpactSounds {
     else if (kind === 'reja') this.#fence(vol, t, p);
     else if (kind === 'red') this.#net(vol, t);
     else if (kind === 'diana') this.#chime(vol, t);
+    else if (kind === 'mensaje') this.#tone(vol, t, 'sine', 520, 780, 0.006, 0.12, 0.45);
   }
 
   #env(dest, t, attack, decay, peak = 1) {

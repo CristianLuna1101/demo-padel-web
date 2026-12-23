@@ -32,11 +32,12 @@ const speedOf = (v) => Math.hypot(v.x, v.y, v.z);
 
 export class MatchManager {
   // teams en cada llamada: { player: [jugador, compañero?], ai: [rival, rival?] }. El jugador es teams.player[0].
-  constructor({ deuce, format, online = false } = {}) {
+  // names: cómo se llama a cada equipo; si los de la IA tienen nombre propio, se dice quién saca.
+  constructor({ deuce, format, online = false, names = {} } = {}) {
     this.score = new MatchScore({ deuce, format });
     this.stats = new MatchStats();
     this.online = online;
-    this.names = online ? ONLINE_NAMES : NAMES;
+    this.names = { ...(online ? ONLINE_NAMES : NAMES), ...names };
     this.serveTag = '';
     // Rotación del saque en dobles: cada vez que a un equipo le vuelve a tocar sacar, saca el otro miembro.
     this.serverIndex = { player: 0, ai: 0 };
@@ -144,16 +145,14 @@ export class MatchManager {
     this.stats.rally = 0;
     this.endsSwapped = this.score.endsSwapped;
     this.serveTag = this.#serveTag();
-    this.bannerText = this.serveTag + this.#whoServes();
+    this.bannerText = this.serveTag + this.#whoServes(server.name);
     this.onNewPoint?.();
   }
 
-  #whoServes() {
+  #whoServes(name = this.online ? this.names[this.server] : this.server === 'player' ? 'tu compañero' : 'la IA') {
     const second = this.serveTry === 2;
-    if (this.online) return second ? `Segundo saque de ${this.names[this.server]}` : `Saca ${this.names[this.server]}`;
-    if (this.humanServes) return second ? 'Tu segundo saque' : 'Tu saque';
-    if (this.server === 'player') return second ? 'Segundo saque de tu compañero' : 'Saca tu compañero';
-    return second ? 'Segundo saque de la IA' : 'Saca la IA';
+    if (this.humanServes && !this.online) return second ? 'Tu segundo saque' : 'Tu saque';
+    return `${second ? 'Segundo saque de' : 'Saca'} ${name}`;
   }
 
   // Se anula el punto y se vuelve a sacar (a alguien se le ha cortado la conexión). Devuelve si ya se estaba jugando.
@@ -303,7 +302,7 @@ export class MatchManager {
       point: `Punto ${this.names[winner]}`,
       game: `Juego ${this.names[winner]}`,
       set: `Set ${this.names[winner]}`,
-      match: this.online ? `Partido para ${this.names[winner]}` : winner === 'player' ? '¡Partido para ti!' : 'Partido para la IA',
+      match: this.online ? `Partido para ${this.names[winner]}` : winner === 'player' ? '¡Partido para ti!' : `Partido para ${this.names.ai === NAMES.ai ? 'la IA' : this.names.ai}`,
     };
     let text = `${reason} · ${labels[res.type]}`;
     if (res.decisive) text += ` (${DEUCE_RULES[this.score.deuce].label})`;

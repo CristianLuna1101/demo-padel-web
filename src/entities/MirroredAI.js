@@ -17,8 +17,8 @@ export function mirroredVector(inner) {
 export const flip = (v) => ({ x: -v.x, y: v.y, z: -v.z });
 
 export class MirroredAI {
-  constructor(level) {
-    this.ai = new AIController(level, { partner: true });
+  constructor(level, { force = null } = {}) {
+    this.ai = new AIController(level, { partner: true, force });
     this.pos = mirroredVector(this.ai.pos);
     this.aimPos = mirroredVector(this.ai.aimPos);
     this.view = { pos: {}, vel: {} };

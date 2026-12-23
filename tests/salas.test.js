@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Room, rooms } from '../server/Room.js';
 import { OnlineMatch, TICK } from '../server/OnlineMatch.js';
+import { cleanLook } from '../src/config/look.js';
+import { PHRASES, PHRASES_FOR, SAY_LIMIT } from '../src/config/phrases.js';
 import { FakeSocket, repeatableRandom, wait } from './ayuda.js';
 
 // Salas del modo online con conexiones simuladas y el reloj adelantado, sin red.
@@ -53,6 +55,50 @@ test('los nombres repetidos llevan número y nadie se puede llamar Bot', () => {
   room.rename(beto.member, `  Un\u0000 nombre   larguísimo de verdad `);
   assert.equal(beto.member.name, 'Un nombre larguí');
   room.close();
+});
+
+test('cada uno ve a los demás con el aspecto que han elegido, y los bots llevan uno cualquiera', () => {
+  const [room, ana, beto] = newRoom(2, { mode: '2v2', bots: true }, { look: '43202111317' });
+  room.rename(beto.member, 'Beto', '16501102526');
+  room.start();
+  room.stop();
+  const looks = () => Object.fromEntries(Object.entries(ana.start.seats).map(([seat, { look }]) => [seat, look]));
+  assert.deepEqual([looks().p0, looks().a0], ['43202111317', '16501102526']);
+  assert.deepEqual(beto.start.seats, ana.start.seats);
+  for (const look of Object.values(looks())) assert.equal(cleanLook(look), look);
+  const member = cut(room, beto);
+  assert.equal(ana.notice.look, '16501102526', 'el bot que le sustituye lleva su aspecto');
+  const back = comeBack(room, member);
+  assert.equal(back.start.seats.a0.look, '16501102526');
+  room.close();
+});
+
+test('los mensajes rápidos llegan a todos, con freno y solo si son de la lista', () => {
+  const [room, ana, beto] = newRoom(2);
+  const said = [];
+  ana.send = (data) => JSON.parse(data).t === 'say' && said.push(JSON.parse(data));
+  room.say(beto.member, 0);
+  assert.equal(said.length, 0, 'en la sala de espera no');
+  room.start();
+  room.stop();
+  room.say(beto.member, 1);
+  assert.deepEqual(said, [{ t: 'say', seat: 'a0', n: 1 }]);
+  assert.equal(beto.say.n, 1, 'también le llega a quien lo manda');
+  room.say(beto.member, 2);
+  assert.equal(said.length, 1, 'dos seguidos no');
+  wait(20);
+  for (const n of ['length', 'constructor', -1, 99, 1.5, null, undefined, {}]) room.say(beto.member, n);
+  assert.equal(said.length, 1);
+  for (let i = 0; i < 12; i++) {
+    room.say(beto.member, 3);
+    wait(1);
+  }
+  assert.equal(said.length, 1 + SAY_LIMIT.COUNT, 'y como mucho unos pocos cada rato');
+  room.close();
+  for (const list of Object.values(PHRASES_FOR)) {
+    assert.equal(new Set(list).size, 9);
+    assert.ok(list.every((n) => PHRASES[n]));
+  }
 });
 
 test('1 contra 1: si a uno se le corta, el otro espera, y al volver se repite el punto', () => {

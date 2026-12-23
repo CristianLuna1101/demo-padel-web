@@ -16,10 +16,10 @@ const status = (extra) => ({ t: 'finding', waiting: queue.length, ...extra });
 // again: a quién se le ha escapado el rival que ya tenía.
 const tellAll = (again) => queue.forEach((s) => send(s.ws, status(s === again ? { again: true } : null)));
 
-export function find(ws, name) {
+export function find(ws, name, look) {
   if (ws.search) return send(ws, status());
   const clean = cleanName(name);
-  ws.search = { ws, name: isRude(clean) ? '' : clean, offer: null, yes: false };
+  ws.search = { ws, look, name: isRude(clean) ? '' : clean, offer: null, yes: false };
   queue.push(ws.search);
   pair();
   tellAll();
@@ -46,8 +46,8 @@ export function answer(ws, yes) {
   offers.delete(offer);
   for (const s of offer.pair) s.ws.search = null;
   const [first, second] = Math.random() < 0.5 ? offer.pair : [...offer.pair].reverse();
-  const room = new Room(first.ws, { ...RULES, name: first.name });
-  room.join(second.ws, second.name);
+  const room = new Room(first.ws, { ...RULES, name: first.name, look: first.look });
+  room.join(second.ws, second.name, second.look);
   room.start();
 }
 

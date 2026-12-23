@@ -1,10 +1,14 @@
-import { PlayerMesh } from './PlayerMesh.js';
-
 // Escaparate: uno o dos jugadores de frente junto al panel de la pantalla, con la pista detrás. Sirve para elegir
 // tu aspecto, para presentar a los rivales del torneo y para levantar la copa. Se giran arrastrando.
-const SPOT = { z: 2.6, GAP: 1.2 };
-// Alto que tiene que caber (m), a qué altura se mira y, para enseñar la pala, en qué momento del golpe se queda.
-const VIEWS = { body: { y: 1.02, height: 2.35, swing: 0 }, face: { y: 1.62, height: 0.85, swing: 0 }, racket: { y: 0.96, height: 2.2, swing: 0.45 } };
+const SPOT_Z = 2.6;
+// Alto que tiene que caber (m), a qué altura se mira, hueco entre los dos jugadores y, para enseñar la pala, en qué
+// momento del golpe se queda.
+const VIEWS = {
+  body: { y: 1.02, height: 2.35, gap: 1.2, swing: 0 },
+  face: { y: 1.62, height: 0.85, gap: 1.2, swing: 0 },
+  racket: { y: 0.96, height: 2.2, gap: 1.2, swing: 0.45 },
+  cup: { y: 1.24, height: 2.75, gap: 1.6, swing: 0 },
+};
 const WIDTH = 1.7;
 const FOV = { MIN: 30, MAX: 58 };
 // Más lejos la cámara se metería en el cristal del fondo.
@@ -66,8 +70,8 @@ export class Showcase {
     for (const [key, goal] of Object.entries(VIEWS[this.view])) this.now[key] = mix(this.now[key], goal, k);
     const turn = this.turn + Math.sin(this.time * IDLE.SPEED) * IDLE.ANGLE;
     this.meshes.forEach((m, i) => {
-      const x = (i - (this.meshes.length - 1) / 2) * SPOT.GAP;
-      m.update({ x, y: 0, z: SPOT.z }, { x, z: SPOT.z + 6 }, this.now.swing > 0.02 ? this.now.swing : 0);
+      const x = (i - (this.meshes.length - 1) / 2) * this.now.gap;
+      m.update({ x, y: 0, z: SPOT_Z }, { x, z: SPOT_Z + 6 }, this.now.swing > 0.02 ? this.now.swing : 0);
       m.root.rotation.y += turn;
     });
     this.#frame();
@@ -80,7 +84,7 @@ export class Showcase {
     const panel = this.screen.querySelector('.panel').getBoundingClientRect();
     const beside = panel.left > w * 0.3;
     const free = beside ? { x: panel.left / 2, y: h / 2, w: panel.left, h } : { x: w / 2, y: panel.top / 2, w, h: Math.max(80, panel.top) };
-    const width = (WIDTH + (this.meshes.length - 1) * SPOT.GAP) * (this.now.height / VIEWS.body.height);
+    const width = (WIDTH + (this.meshes.length - 1) * this.now.gap) * (this.now.height / VIEWS.body.height);
     const metres = h / Math.min(free.h / this.now.height, free.w / width);
     const fov = Math.min(FOV.MAX, Math.max(FOV.MIN, (Math.atan(metres / 2 / MAX_DISTANCE) * 360) / Math.PI));
     const distance = metres / 2 / Math.tan((fov * Math.PI) / 360);
@@ -88,18 +92,7 @@ export class Showcase {
     camera.fov = fov;
     camera.aspect = w / h;
     camera.setViewOffset(w, h, w / 2 - free.x, h / 2 - free.y, w, h);
-    camera.position.set(0, this.now.y + distance * 0.09, SPOT.z + distance);
-    camera.lookAt(0, this.now.y, SPOT.z);
+    camera.position.set(0, this.now.y + distance * 0.09, SPOT_Z + distance);
+    camera.lookAt(0, this.now.y, SPOT_Z);
   }
-}
-
-// Jugadores que solo salen en el escaparate (los rivales del torneo). Se crean la primera vez que hacen falta.
-export function showcaseMeshes(scene, count, color, cache) {
-  while (cache.length < count) {
-    const m = new PlayerMesh(scene, color, false);
-    m.aimMarker.visible = false;
-    cache.push(m);
-  }
-  cache.forEach((m, i) => (m.root.visible = i < count));
-  return cache.slice(0, count);
 }

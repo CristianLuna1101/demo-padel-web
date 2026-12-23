@@ -74,13 +74,36 @@ export const PARTNER_ADJUST = {
 };
 
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+
+// Rival de un nivel intermedio y con su forma de jugar. force: 0 es Fácil, 1 Medio y 2 Difícil; por encima de 2 sigue
+// subiendo al mismo ritmo. style: { times, plus }, lo que multiplica y lo que suma a su nivel.
+const STEPS = ['easy', 'medium', 'hard'];
+const MIN_ERROR = 0.02;
+export function skillAt(force, { times = {}, plus = {} } = {}, adjust = null) {
+  const i = clamp(Math.floor(force), 0, STEPS.length - 2);
+  const [from, to] = [STEPS[i], STEPS[i + 1]].map((level) => ({ aimX: AIM.X, aimZ: AIM.Z, ...DIFFICULTY[level], ...adjust?.[level] }));
+  const blend = (a, b) => Math.max(0, a + (b - a) * (force - i));
+  const skill = {};
+  for (const key of Object.keys(to)) {
+    const tune = (v) => v * (times[key] ?? 1) + (plus[key] ?? 0);
+    if (Array.isArray(to[key])) skill[key] = to[key].map((v, n) => tune(blend(from[key][n], v)));
+    else if (typeof to[key] === 'number') skill[key] = tune(blend(from[key], to[key]));
+    else skill[key] = force - i < 0.5 ? from[key] : to[key];
+  }
+  skill.servePower = skill.servePower.map((p) => Math.min(1, p));
+  skill.power = Math.min(1, skill.power);
+  skill.errorChance = Math.max(MIN_ERROR, skill.errorChance);
+  return skill;
+}
 const rand = (min, max) => min + Math.random() * (max - min);
 const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) / 0.5;
 
 export class AIController {
-  constructor(level = 'medium', { doubles = false, partner = false } = {}) {
+  // Con force (y style) juega a un nivel intermedio, el de los rivales del torneo (ver skillAt).
+  constructor(level = 'medium', { doubles = false, partner = false, force = null, style } = {}) {
     this.adjust = partner ? PARTNER_ADJUST : doubles ? DOUBLES_ADJUST : null;
     this.setDifficulty(level);
+    if (force !== null) this.skill = skillAt(force, style, this.adjust);
     this.pos = { x: HOME.x, y: 0, z: HOME.z };
     this.swingTimer = 0;
     this.shotSide = 'forehand';

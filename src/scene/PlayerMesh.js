@@ -3,9 +3,10 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { DEFAULT_LOOK, lookColor } from '../config/look.js';
+import { DEFAULT_LOOK, packLook } from '../config/look.js';
 import { BasicPlayerMesh } from './BasicPlayerMesh.js';
 import { createAimMarker, placeAimMarker } from './AimMarker.js';
+import { bodyPieces, racketPieces } from './outfit.js';
 
 // Jugador 3D (assets/modelos/jugador.glb, generado con tools/modelos y comprimido con meshoptimizer)
 // animado con AnimationMixer: piernas (parado/carrera) y tronco (parado/carrera/golpe/gesto) se mezclan por separado.
@@ -31,45 +32,6 @@ function shotClip(shotType, shotSide) {
   if (shotType === 'bandeja') return 'golpe_bandeja';
   if (shotType === 'remate' || shotType === 'kill') return 'golpe_smash';
   return shotSide === 'backhand' ? 'golpe_backhand' : 'golpe_forehand';
-}
-
-const WHITE = 0xf4f4f4;
-const DARK = 0x15181d;
-const HAIR_PIECES = [null, 'rapado', 'corto', 'rizado', 'melena', 'recogido', 'recogido'];
-const HAIR_UNDER_CAP = [null, 'rapado', 'corto', 'rizado', 'melena', 'corto', 'corto'];
-const HAIR_EXTRA = [null, null, null, null, 'melena', 'coleta', 'mono'];
-const HATS = [null, 'gorra', 'visera', 'cinta'];
-const BOTTOMS = ['pantalon', 'falda', 'mallas'];
-const CAP = 1;
-const [WHITE_SLEEVES, STRIPE, SLEEVELESS] = [1, 2, 3];
-
-// Piezas y color de cada una para un aspecto y un color de equipo.
-function outfit(look, team) {
-  const skin = lookColor(look, 'skin');
-  const hair = lookColor(look, 'hairColor');
-  const hat = lookColor(look, 'hatColor');
-  const bottom = lookColor(look, 'bottomColor');
-  const pieces = {
-    piel: skin, ojos: DARK, boca: 0x8c3b33, cejas: hair, blanco: WHITE, camiseta: team, cadera: bottom,
-    [BOTTOMS[look.bottom]]: bottom, zapatilla: lookColor(look, 'shoes'), suela: 0x2b2b2b,
-  };
-  const cut = look.hat === CAP ? HAIR_UNDER_CAP[look.hair] : HAIR_PIECES[look.hair];
-  if (cut) pieces[`pelo_${cut}${look.hat === CAP ? '_gorra' : ''}`] = hair;
-  if (HAIR_EXTRA[look.hair]) pieces[HAIR_EXTRA[look.hair]] = hair;
-  if (HAIR_EXTRA[look.hair] === 'coleta') pieces.goma = hat;
-  if (look.beard) pieces.barba = hair;
-  if (HATS[look.hat]) pieces[HATS[look.hat]] = hat;
-  if (look.hat === CAP) pieces.gorra_boton = hat === WHITE ? DARK : WHITE;
-  if (look.shirt === SLEEVELESS) pieces.hombro = skin;
-  else pieces.manga = look.shirt === WHITE_SLEEVES ? WHITE : team;
-  if (look.shirt === STRIPE) pieces.franja = WHITE;
-  return pieces;
-}
-
-function racket(look) {
-  const face = lookColor(look, 'racket');
-  const dark = face === DARK;
-  return { pala_marco: dark ? 0xe9e9e9 : 0x151515, pala_cara: dark ? 0x23272e : face, pala_puno: WHITE, pala_agujeros: dark ? 0xe9e9e9 : 0x151515 };
 }
 
 let template = null;
@@ -137,7 +99,7 @@ export class PlayerMesh {
       o.frustumCulled = false;
     });
     this.team = color;
-    this.dressed = false;
+    this.dressed = null;
     this.dress(DEFAULT_LOOK);
     scene.add(this.root);
 
@@ -168,12 +130,14 @@ export class PlayerMesh {
 
   // Pone un aspecto (ver config/look.js). La camiseta lleva el color del equipo.
   dress(look, team = this.team) {
+    const wanted = `${packLook(look)}-${team}`;
+    if (this.dressed === wanted) return;
     this.team = team;
-    for (const [name, pieces] of [['body', outfit(look, team)], ['paddle', racket(look)]]) {
+    for (const [name, pieces] of [['body', bodyPieces(look, team)], ['paddle', racketPieces(look)]]) {
       if (this.dressed) this.meshes[name].geometry.dispose();
       this.meshes[name].geometry = assemble(pieces);
     }
-    this.dressed = true;
+    this.dressed = wanted;
   }
 
   // Gesto al acabar un punto ('celebra', 'puno' o 'lamenta') durante unos segundos, o hasta que vuelva a golpear.

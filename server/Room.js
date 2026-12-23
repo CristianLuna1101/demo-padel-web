@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { cleanLook, packLook, randomLook } from '../src/config/look.js';
+import { PHRASES, SAY_LIMIT } from '../src/config/phrases.js';
 import { validDeuce, validFormat } from '../src/game/Scoring.js';
 import { OnlineMatch, TICK, SEATS } from './OnlineMatch.js';
 import { cleanName, shorten } from './names.js';
@@ -39,10 +41,12 @@ function newCode() {
 
 // Persona de una sala. Si se le corta la conexión recupera su sitio con su clave, que solo conoce su navegador.
 class Member {
-  constructor(room, ws) {
+  constructor(room, ws, look) {
     this.room = room;
     this.key = randomUUID();
     this.name = '';
+    this.look = cleanLook(look);
+    this.said = [];
     this.ws = null;
     this.away = false;
     this.lostAt = 0;
@@ -64,7 +68,7 @@ class Member {
 
 // Sala: hasta 4 personas (2 contra 2) o 2 (1 contra 1). El anfitrión elige modo, bots, duración y cuándo empezar.
 export class Room {
-  constructor(ws, { deuce, format, level, name, quick = false }) {
+  constructor(ws, { deuce, format, level, name, look, quick = false }) {
     this.code = newCode();
     // Partido rápido contra alguien de la cola (ver Queue.js).
     this.quick = quick;
@@ -83,7 +87,7 @@ export class Room {
     this.timer = null;
     this.created = Date.now();
     this.joinedAt = 0;
-    this.host = this.#sit('p0', ws, name);
+    this.host = this.#sit('p0', ws, name, look);
     if (rooms.size >= MAX_ROOMS) [...rooms.values()].find((r) => !r.present.length)?.close();
     rooms.set(this.code, this);
     this.sendLobby();
@@ -146,20 +150,20 @@ export class Room {
   #sendStart(member, back = false) {
     const you = this.seatOf(member);
     this.#sendLobbyTo(member);
-    send(member.ws, { t: 'start', mode: this.mode, seats: { ...this.info, [you]: { name: member.name, bot: false } }, you, back });
+    send(member.ws, { t: 'start', mode: this.mode, seats: { ...this.info, [you]: { name: member.name, look: member.look, bot: false } }, you, back });
   }
 
-  #sit(seat, ws, name) {
-    const member = new Member(this, ws);
+  #sit(seat, ws, name, look) {
+    const member = new Member(this, ws, look);
     this.seats[seat] = member;
     this.setName(member, name);
     return member;
   }
 
-  join(ws, name) {
+  join(ws, name, look) {
     const seat = JOIN_ORDER[this.mode].find((s) => !this.seats[s]);
     if (!seat) return false;
-    this.#sit(seat, ws, name);
+    this.#sit(seat, ws, name, look);
     this.joinedAt = Date.now();
     this.sendLobby();
     return true;
@@ -175,9 +179,10 @@ export class Room {
     member.name = unique;
   }
 
-  rename(member, raw) {
+  rename(member, raw, look) {
     if (this.match) return;
     this.setName(member, raw);
+    member.look = cleanLook(look);
     this.sendLobby();
   }
 
@@ -231,7 +236,7 @@ export class Room {
       const m = this.seats[s];
       const bot = !m || m.away;
       kinds[s] = bot ? 'bot' : 'human';
-      this.info[s] = { name: m ? this.#shownName(m) : free > 1 ? `Bot ${++bots}` : 'Bot', bot };
+      this.info[s] = { name: m ? this.#shownName(m) : free > 1 ? `Bot ${++bots}` : 'Bot', look: m?.look ?? packLook(randomLook()), bot };
     }
     this.match = new OnlineMatch({ deuce: this.deuce, format: this.format, seats: kinds, level: this.level });
     this.rematch = new Set();
@@ -289,6 +294,16 @@ export class Room {
     if (!this.paused) this.match?.serve(this.seatOf(member), power);
   }
 
+  // Mensaje rápido para todos los de la partida, también para quien lo manda.
+  say(member, n) {
+    if (!this.match || !Number.isInteger(n) || !PHRASES[n]) return;
+    const now = Date.now();
+    const said = member.said.filter((at) => now - at < SAY_LIMIT.WINDOW * 1000);
+    if (said.length >= SAY_LIMIT.COUNT || now - said.at(-1) < SAY_LIMIT.EVERY * 1000) return;
+    member.said = [...said, now];
+    this.broadcast({ t: 'say', seat: this.seatOf(member), n });
+  }
+
   requestRematch(member) {
     if (!this.isOver) return;
     this.rematch.add(member);
@@ -334,7 +349,7 @@ export class Room {
     if (this.mode === '2v2') {
       const seat = this.seatOf(member);
       this.match.replaceWithBot(seat);
-      this.info[seat] = { name: this.#shownName(member), bot: true };
+      this.info[seat] = { name: this.#shownName(member), look: member.look, bot: true };
       this.#notice(seat, `${member.name} se ha desconectado${this.isOver ? '' : ': juega un bot hasta que vuelva'}`);
     }
     this.#updatePause();
@@ -350,7 +365,7 @@ export class Room {
     const doubles = this.mode === '2v2';
     if (doubles) {
       this.match.replaceWithHuman(seat);
-      this.info[seat] = { name: member.name, bot: false };
+      this.info[seat] = { name: member.name, look: member.look, bot: false };
     }
     this.#updatePause();
     if (this.#tryRematch()) return;
@@ -423,7 +438,7 @@ export class Room {
     if (this.match) {
       if (!member.away) this.match.replaceWithBot(seat);
       this.bots = true;
-      this.info[seat] = { name: `${member.name} (bot)`, bot: true };
+      this.info[seat] = { name: `${member.name} (bot)`, look: member.look, bot: true };
       this.#notice(seat, `${member.name} se ha ido: le sustituye un bot`);
       this.#updatePause();
       if (this.#tryRematch()) return;

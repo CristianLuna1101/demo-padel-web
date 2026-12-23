@@ -77,7 +77,8 @@
     #over-stats td:nth-child(2) { font-weight: 400; opacity: 0.7; }
     #over-stats p { font-size: 13px; }
     #over-sets { font-size: 26px; font-weight: 700; word-spacing: 10px; font-variant-numeric: tabular-nums; }
-    #banner { position: absolute; top: 22%; left: 50%; transform: translateX(-50%); padding: 10px 22px; background: rgba(13, 17, 23, 0.7); border-radius: 10px; font-size: 22px; font-weight: 600; white-space: nowrap; transition: opacity 0.2s; }
+    /* El aviso, arriba del todo: más abajo taparía al rival y el cuadro al que se saca. */
+    #banner { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); padding: 10px 22px; background: rgba(13, 17, 23, 0.7); border-radius: 10px; font-size: 22px; font-weight: 600; white-space: nowrap; transition: opacity 0.2s; }
     #banner:empty { opacity: 0; }
     #serve-hint { position: absolute; bottom: 124px; left: 50%; transform: translateX(-50%); padding: 4px 12px; background: rgba(13, 17, 23, 0.6); border-radius: 8px; font-size: 14px; white-space: nowrap; }
     #serve-hint:empty { display: none; }
@@ -87,7 +88,7 @@
     #controls-hint { position: absolute; left: 14px; bottom: 12px; font-size: 12px; opacity: 0.45; transition: opacity 0.4s; }
     #controls:not(.hidden) + #controls-hint { opacity: 0; }
     #hud.in-over #banner, #hud.in-over #shot, #hud.in-over #serve-hint { display: none; }
-    #shot { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); padding: 4px 14px; background: rgba(13, 17, 23, 0.6); border-radius: 8px; font-size: 15px; font-weight: 600; white-space: nowrap; transition: opacity 0.15s; }
+    #shot { position: absolute; top: 70px; left: 50%; transform: translateX(-50%); padding: 4px 14px; background: rgba(13, 17, 23, 0.6); border-radius: 8px; font-size: 15px; font-weight: 600; white-space: nowrap; transition: opacity 0.15s; }
     #shot:empty { opacity: 0; }
     #charge { position: absolute; bottom: 104px; left: 50%; transform: translateX(-50%); width: 180px; height: 8px; background: rgba(13, 17, 23, 0.7); border-radius: 4px; opacity: 0; transition: opacity 0.15s; }
     #charge.active { opacity: 1; }
@@ -124,6 +125,26 @@
     .panel .swatches button { width: 32px; height: 32px; padding: 0; background: var(--color); border: 2px solid rgba(255, 255, 255, 0.25); border-radius: 50%; }
     .panel .swatches button.selected { background: var(--color); border-color: #fff; box-shadow: 0 0 0 2px #2563eb; }
     .off { opacity: 0.35; }
+    /* Torneo: las copas (rellenas las ganadas) y el cuadro. */
+    .cups { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 14px 0; }
+    .panel .cup { display: flex; align-items: center; gap: 12px; min-width: 215px; padding: 11px 14px; text-align: left; }
+    .cup svg { flex: none; color: var(--metal); }
+    .cup.won .cup-fill { fill: currentColor; }
+    .cup small { display: block; margin-top: 2px; font-size: 12px; opacity: 0.75; }
+    .side > .bracket-panel { width: 430px; }
+    .draw { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 12px 0; }
+    .round { display: flex; flex-direction: column; justify-content: space-around; gap: 7px; min-width: 0; }
+    .tie { padding: 3px 8px; font-size: 13px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 7px; }
+    .tie.now { border-color: #ffd166; }
+    .tie div { display: flex; justify-content: space-between; gap: 6px; height: 20px; line-height: 20px; }
+    .tie span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tie .you span { color: #ff8a92; font-weight: 700; }
+    .tie .win { font-weight: 700; }
+    .tie .lose { opacity: 0.45; }
+    .rival b { font-size: 20px; color: #7fb0ff; }
+    .rival span { display: block; }
+    .bracket-panel .row { align-items: center; margin-top: 14px; }
+    .panel.bracket-panel button.primary { margin: 0; padding: 11px 20px; }
     .look-go { margin-top: 18px; }
     .name-field { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 6px 0 12px; font-size: 15px; opacity: 0.9; }
     .panel .name-field input { font: inherit; width: 12ch; padding: 6px 10px; font-size: 18px; letter-spacing: normal; text-align: left; text-transform: none; color: #fff; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 8px; }
@@ -178,9 +199,35 @@
     #searching { position: fixed; top: calc(env(safe-area-inset-top) + 52px); right: calc(env(safe-area-inset-right) + 14px); z-index: 5; padding: 7px 14px; font: 600 13px system-ui, sans-serif; color: #fff; background: rgba(37, 99, 235, 0.85); border: 1px solid #6ea0ff; border-radius: 999px; cursor: pointer; }
     #searching[hidden] { display: none; }
     body.touch #searching { top: calc(env(safe-area-inset-top) + 66px); right: calc(env(safe-area-inset-right) + 12px); }
-    .name-tag { position: absolute; left: 0; top: 0; padding: 2px 8px; border-radius: 6px; font-size: 13px; font-weight: 600; white-space: nowrap; pointer-events: none; background: rgba(13, 17, 23, 0.6); will-change: transform; }
-    .name-tag.red { color: #ff8a92; }
-    .name-tag.blue { color: #7fb0ff; }
+    /* Encima de cada jugador online: su nombre y lo que dice (src/ui/PlayerTags.js). */
+    .player-tag { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 7px; white-space: nowrap; pointer-events: none; will-change: transform; }
+    .player-tag > [hidden], #hud.online .ai-only, #hud:not(.online) .online-only { display: none; }
+    .name-tag { padding: 2px 8px; border-radius: 6px; font-size: 13px; font-weight: 600; background: rgba(13, 17, 23, 0.6); }
+    .red .name-tag { color: #ff8a92; }
+    .blue .name-tag { color: #7fb0ff; }
+    .bubble { position: relative; padding: 5px 12px; font-size: 15px; font-weight: 700; color: #0d1117; background: #fff; border-radius: 14px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); animation: pop 0.18s ease-out; }
+    .bubble::after { content: ''; position: absolute; left: 50%; bottom: -5px; width: 10px; height: 10px; margin-left: -5px; background: inherit; transform: rotate(45deg); }
+    @keyframes pop { from { transform: scale(0.6); opacity: 0; } }
+    /* Mensajes rápidos online (src/ui/QuickChat.js). */
+    #chat { position: absolute; top: 52px; right: 14px; z-index: 1; pointer-events: auto; }
+    #chat[hidden], #chat-list[hidden], #hud:not(.playing) #chat { display: none; }
+    #chat button { font: 600 13px system-ui, sans-serif; color: #fff; background: rgba(13, 17, 23, 0.72); border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 8px; cursor: pointer; touch-action: manipulation; }
+    #chat-btn { display: flex; align-items: center; justify-content: center; gap: 7px; height: 32px; margin-left: auto; padding: 0 10px; }
+    #chat-list { position: absolute; top: 0; right: 100%; display: grid; grid-template-columns: repeat(3, max-content); gap: 6px; margin-right: 8px; }
+    #chat #chat-list button { height: 38px; padding: 0 12px; background: rgba(13, 17, 23, 0.86); }
+    #chat #chat-list button:hover { background: #2563eb; }
+    #chat kbd { margin-right: 7px; font: inherit; color: #ffd166; }
+    body.touch #chat { top: calc(env(safe-area-inset-top) + 64px); right: calc(env(safe-area-inset-right) + 12px); }
+    body.touch #chat-btn { width: 44px; height: 44px; padding: 0; border-radius: 10px; }
+    /* La lista sube hasta la altura de la pausa para no tapar los botones de golpear. */
+    body.touch #chat-list { top: -52px; }
+    #hud:has(#chat-list:not([hidden])) #controls { display: none; }
+    body.touch #chat kbd { display: none; }
+    .over-panel { position: relative; }
+    #over-say { position: absolute; bottom: calc(100% - 8px); left: 50%; width: max-content; max-width: 90%; transform: translateX(-50%); animation: none; }
+    #over-chat { margin-top: 12px; }
+    #over-say[hidden], #over-chat[hidden], .panel button[hidden] { display: none; }
+    .panel #over-chat button { padding: 6px 12px; font-size: 14px; white-space: nowrap; border-radius: 999px; touch-action: manipulation; }
     .room-code { margin: 10px 0 14px; font-size: 54px; font-weight: 800; letter-spacing: 0.18em; color: #ffd166; font-variant-numeric: tabular-nums; }
     .wait-time { margin-top: 10px; font-size: 34px; font-weight: 700; color: #ffd166; font-variant-numeric: tabular-nums; }
     .loader { display: flex; justify-content: center; margin: 14px 0 10px; }
@@ -230,7 +277,6 @@
     /* La ayuda, en el hueco que dejan la palanca y los botones. */
     body.touch #controls { left: calc(50% - 19px); bottom: auto; top: 34%; transform: translateX(-50%); width: min(520px, calc(100vw - 390px - env(safe-area-inset-left) - env(safe-area-inset-right))); font-size: 11px; text-align: center; padding: 8px 12px; background: rgba(13, 17, 23, 0.6); border-radius: 10px; opacity: 0.9; }
     body.touch #controls.hidden { opacity: 0; }
-    /* El aviso, arriba del todo: más abajo taparía al rival y el cuadro al que se saca. */
     body.touch #banner { --free: calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right)); z-index: 1; top: calc(env(safe-area-inset-top) + 8px); box-sizing: border-box; width: max-content; max-width: max(180px, calc(var(--free) - 460px)); padding: 5px 14px; font-size: 16px; line-height: 1.25; text-align: center; white-space: normal; }
     body.touch #hud.practice #banner { max-width: max(150px, calc(var(--free) - 500px)); }
     body.touch #serve-hint { bottom: calc(env(safe-area-inset-bottom) + 10px); font-size: 12px; }
@@ -244,6 +290,14 @@
     @media (max-width: 480px) {
       .panel { box-sizing: border-box; min-width: 0; max-width: calc(100% - 16px); padding: 22px 16px; }
       .panel .modes button { min-width: 0; padding: 10px; }
+      .panel .cup { min-width: 0; padding: 10px; gap: 9px; }
+      .draw { gap: 6px; }
+      .tie { padding: 3px 6px; font-size: 11.5px; }
+      .bracket-panel .row { gap: 6px; }
+      .panel.bracket-panel button, .panel.bracket-panel button.primary { padding: 9px 11px; font-size: 14px; }
+      #over-stats table { table-layout: fixed; }
+      #over-stats th, #over-stats td { padding: 3px 2px; }
+      #over-stats td:nth-child(2), #over-stats th:nth-child(2) { width: 46%; }
     }
     @media (max-width: 360px) {
       .panel .chips, .panel .swatches { gap: 5px; }
@@ -258,9 +312,12 @@
     @media (max-height: 600px) and (orientation: portrait) {
       .side > .panel { max-height: 72vh; }
       .side .tabs + div { min-height: 120px; }
+      .side #over-stats, .rival h2 { display: none; }
+      .rival p { font-size: 13px; line-height: 1.35; }
+      .tie div { height: 17px; line-height: 17px; }
     }
     @media (max-height: 600px) and (orientation: portrait), (max-height: 380px) {
-      .side > .panel h1 { display: none; }
+      #look h1, #bracket h1 { display: none; }
     }
     /* Pantallas bajas (móvil en horizontal): menús más compactos y con scroll si no caben. */
     @media (max-height: 600px) and (min-width: 560px) {
@@ -285,6 +342,13 @@
       .panel .chips button { padding: 5px 10px; }
       .panel .swatches button { width: 28px; height: 28px; }
       .look-go, .tabs { margin-top: 8px; }
+      .cups, .draw { margin: 8px 0; }
+      .round { gap: 5px; }
+      .tie { padding: 1px 8px; font-size: 12px; }
+      .tie div { height: 17px; line-height: 17px; }
+      .rival h2 { margin-top: 6px; }
+      .rival b { font-size: 16px; }
+      .bracket-panel .row { margin-top: 8px; }
       .name-field { margin: 2px 0 4px; }
       .panel .hint { margin-top: 8px; }
       .teams { margin: 6px 0; }
@@ -297,7 +361,10 @@
     /* Final del partido en pantallas bajas: resultado y botones a la izquierda, datos a la derecha. */
     @media (max-height: 600px) and (min-width: 560px) {
       .over-panel { display: grid; grid-template-columns: auto auto; column-gap: 26px; align-items: center; }
+      .side > .over-panel { display: block; }
+      .side #over-stats { display: none; }
       #over-stats { grid-column: 2; grid-row: 1 / span 2; margin-top: 0; font-size: 13px; }
+      #over-chat { grid-column: 1 / -1; }
     }
     /* La sala en pantallas bajas: más compacta y, si hay ancho, en dos columnas (el código a la izquierda;
        los equipos y Empezar a la derecha) para que se vea entera. */
@@ -357,6 +424,7 @@
   <link rel="modulepreload" href="src/scene/PlayerMesh.js">
   <link rel="modulepreload" href="src/scene/BasicPlayerMesh.js">
   <link rel="modulepreload" href="src/scene/AimMarker.js">
+  <link rel="modulepreload" href="src/scene/outfit.js">
   <link rel="modulepreload" href="src/scene/Impacts.js">
   <link rel="modulepreload" href="src/scene/ImpactEffects.js">
   <link rel="modulepreload" href="src/audio/ImpactSounds.js">
@@ -366,16 +434,24 @@
   <link rel="modulepreload" href="src/entities/AIController.js">
   <link rel="modulepreload" href="src/entities/MirroredAI.js">
   <link rel="modulepreload" href="src/game/TeamCoordinator.js">
+  <link rel="modulepreload" href="src/config/phrases.js">
   <link rel="modulepreload" href="src/ui/LookScreen.js">
+  <link rel="modulepreload" href="src/ui/TournamentScreens.js">
+  <link rel="modulepreload" href="src/game/Tournament.js">
+  <link rel="modulepreload" href="src/config/rivals.js">
+  <link rel="modulepreload" href="src/ui/PlayerTags.js">
+  <link rel="modulepreload" href="src/ui/QuickChat.js">
   <link rel="modulepreload" href="src/ui/MatchSummary.js">
   <link rel="modulepreload" href="src/game/ShotAssist.js">
   <link rel="modulepreload" href="src/scene/ShotMarker.js">
   <link rel="modulepreload" href="src/scene/Showcase.js">
+  <link rel="modulepreload" href="src/scene/Trophy.js">
   <link rel="modulepreload" href="src/input/TouchControls.js">
   <link rel="modulepreload" href="src/net/OnlineLobby.js">
   <link rel="modulepreload" href="src/net/NetClient.js">
   <link rel="modulepreload" href="src/net/RivalSearch.js">
   <link rel="modulepreload" href="src/net/OnlineView.js">
+  <link rel="modulepreload" href="src/net/OnlineStatus.js">
   <!-- Fin de los módulos -->
 </head>
 <body>
@@ -405,9 +481,13 @@
       Saque: mantén clic o Espacio y suelta; con más fuerza va más rápido, pero puede irse fuera<br>
       Clic Izq: Golpe | Bola alta: Bandeja (carga corta) · Remate (carga larga) · x3/x4 (carga máx. junto a la red)<br>
       Clic Der: Globo | Shift + Clic Izq: Dejada | Q + Clic: Contrapared<br>
-      C: Cámara | H: Ayuda de bote/pared | 1/2/3: Dificultad IA | M: Sonido | Esc/P: Pausa | F1: Ocultar esta ayuda</span>
+      C: Cámara | H: Ayuda de bote/pared | <span class="ai-only">1/2/3: Dificultad IA</span><span class="online-only">1 a 9: Mensajes</span> | M: Sonido | Esc/P: Pausa | F1: Ocultar esta ayuda</span>
     </div>
     <div id="controls-hint">F1: Controles</div>
+    <div id="chat" hidden>
+      <button id="chat-btn" aria-label="Mensajes rápidos" title="Mensajes rápidos" aria-expanded="false" aria-controls="chat-list"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H11l-4.5 4v-4H4z"/></svg><span class="desk">1 a 9</span></button>
+      <div id="chat-list" hidden></div>
+    </div>
     <div class="screen" id="menu">
       <div class="panel menu-panel">
         <button class="fs-btn" data-action="fullscreen" id="fullscreen-btn" type="button" title="Pantalla completa" aria-label="Pantalla completa">
@@ -485,6 +565,23 @@
         <div class="row tabs" id="look-tabs"></div>
         <div id="look-parts"></div>
         <div class="row look-go"><button type="button" id="look-random">Al azar</button><button class="selected" data-action="menu">Listo</button></div>
+      </div>
+    </div>
+    <div class="screen" id="cups" hidden>
+      <div class="panel">
+        <h1>Torneo</h1>
+        <p>Cuartos, semifinal y final a partidos cortos. Si pierdes, quedas fuera.</p>
+        <div class="row" data-option="doubles"><button data-value="false">Individual</button><button data-value="true">Dobles</button></div>
+        <div class="cups" id="cup-list"></div>
+        <button data-action="menu">Volver al menú</button>
+      </div>
+    </div>
+    <div class="screen side" id="bracket" hidden>
+      <div class="panel bracket-panel">
+        <h1 id="bracket-title"></h1>
+        <div class="draw" id="draw"></div>
+        <div class="rival"><h2>Te toca contra</h2><b id="rival-name"></b><p id="rival-says"></p></div>
+        <div class="row"><button class="primary" data-action="cupMatch" id="cup-play"></button><button data-action="cupQuit">Abandonar</button><button data-action="menu">Menú</button></div>
       </div>
     </div>
     <div class="screen" id="drills" hidden>
@@ -580,9 +677,11 @@
       <div class="panel">
         <h1>Pausa</h1>
         <p id="pause-online" hidden>La partida online sigue en marcha</p>
+        <p id="pause-cup" hidden>Si sales, podrás jugar este partido más tarde</p>
         <div class="stack">
           <button class="selected" data-action="resume">Reanudar</button>
           <button data-action="sound" id="sound-btn"></button>
+          <button data-action="chat" id="pause-chat" hidden></button>
           <button data-action="restart" id="pause-restart">Reiniciar partido</button>
           <button data-action="drills" id="pause-drills">Cambiar de ejercicio</button>
           <button data-action="menu">Salir al menú</button>
@@ -603,6 +702,7 @@
     </div>
     <div class="screen" id="over" hidden>
       <div class="panel over-panel">
+        <div class="bubble" id="over-say" role="status" hidden></div>
         <div>
           <h1 id="over-title"></h1>
           <div id="over-sets"></div>
@@ -616,6 +716,7 @@
           <button data-action="findAgain" id="find-again" hidden>Buscar otro rival</button>
           <button data-action="menu">Menú principal</button>
         </div>
+        <div class="row" id="over-chat" hidden></div>
       </div>
     </div>
     <div class="screen top" id="found" hidden>

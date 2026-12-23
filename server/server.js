@@ -36,7 +36,7 @@ function joinRoom(ws, msg) {
   if (room.match) return send(ws, { t: 'error', msg: 'Esa sala ya está jugando' });
   if (msg.back === true && msg.same !== true) return send(ws, { t: 'error', msg: 'Ya no tienes sitio en esa sala' });
   current?.room.leave(current);
-  if (!room.join(ws, msg.name)) send(ws, { t: 'error', msg: 'Esa sala ya está llena' });
+  if (!room.join(ws, msg.name, msg.look)) send(ws, { t: 'error', msg: 'Esa sala ya está llena' });
 }
 
 function handle(ws, msg) {
@@ -55,13 +55,14 @@ function handle(ws, msg) {
         format: validFormat(msg.format),
         level: LEVELS.has(msg.level) ? msg.level : 'medium',
         name: msg.name,
+        look: msg.look,
       });
       return;
     case 'join':
       return joinRoom(ws, msg);
     case 'find':
       room?.leave(member);
-      return find(ws, msg.name);
+      return find(ws, msg.name, msg.look);
     case 'answer':
       return answer(ws, msg.yes === true);
     case 'unfind':
@@ -69,7 +70,7 @@ function handle(ws, msg) {
     case 'config':
       return room?.configure(member, msg);
     case 'name':
-      return room?.rename(member, msg.name);
+      return room?.rename(member, msg.name, msg.look);
     case 'switch':
       return room?.switchTeam(member);
     case 'start':
@@ -79,6 +80,8 @@ function handle(ws, msg) {
       return room?.input(member, msg);
     case 'serve':
       return room?.serve(member, msg.p);
+    case 'say':
+      return room?.say(member, msg.n);
     case 'rematch':
       return room?.requestRematch(member);
     case 'leave':
