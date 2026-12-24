@@ -45,6 +45,8 @@ showName();
 // Del 1 al 4 cambian la dificultad, también en mitad de un partido.
 window.addEventListener('keydown', (e) => {
   if (e.repeat || e.target instanceof HTMLInputElement) return;
+  // Con dos personas en el teclado no: el 2 y el 3 están pegados a la W y a la E.
+  if (document.querySelector('#hud.duo.playing')) return;
   const level = LEVELS[LEVEL_KEYS.indexOf(e.code) % LEVELS.length];
   if (level) setOption('level', level);
 });

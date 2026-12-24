@@ -1,6 +1,6 @@
 import { LOOK, cssColor, randomLook, shirtNumber } from '../config/look.js';
 import { prizeName } from '../config/challenges.js';
-import { profile, setLook } from './Profile.js';
+import { profile } from './Profile.js';
 
 // Pantalla «Tu jugador»: el aspecto se elige por pestañas y se ve al momento en el jugador de al lado.
 // view: qué enseña la cámara mientras tanto (ver Showcase.js), y views, si con alguna parte enseña otra cosa.
@@ -51,6 +51,7 @@ export class LookScreen {
     Object.assign(this, { onChange, onView, onParty, lockOf });
     // Algo con candado que se está probando: se ve puesto, pero no se guarda.
     this.trying = null;
+    this.who = profile;
     this.tabs = TABS.map((tab) => {
       const b = document.createElement('button');
       b.type = 'button';
@@ -61,11 +62,18 @@ export class LookScreen {
     $('look-tabs').replaceChildren(...this.tabs);
     $('look-random').addEventListener('click', () => this.#random());
     // El nombre se lee en la espalda según se escribe.
-    document.querySelector('#look .player-name').addEventListener('input', () => this.onChange(this.look));
+    for (const n of document.querySelectorAll('#look .name-field input')) n.addEventListener('input', () => this.onChange(this.look));
   }
 
   get look() {
-    return this.trying ? { ...profile.look, [this.trying.part]: this.trying.option } : profile.look;
+    return this.trying ? { ...this.who.look, [this.trying.part]: this.trying.option } : this.who.look;
+  }
+
+  // who: a quién se viste (ver Profile.js), a ti o a quien juega contigo en el mismo ordenador.
+  dress(who) {
+    this.who = who;
+    $('look-title').textContent = who === profile ? 'Tu jugador' : 'Tu pareja';
+    for (const field of document.querySelectorAll('#look .name-field')) field.hidden = !who.inputs.includes(field.querySelector('input'));
   }
 
   show(tab = TABS[0]) {
@@ -80,7 +88,7 @@ export class LookScreen {
 
   // Se quita lo que se estaba probando.
   drop() {
-    if (this.trying) this.#set(profile.look);
+    if (this.trying) this.#set(this.who.look);
   }
 
   // Abre la pestaña de una parte y se pone esa opción, o la prueba si todavía tiene candado.
@@ -91,7 +99,7 @@ export class LookScreen {
 
   // Al azar, contando también lo que ya se ha ganado. La celebración no se ve, así que se queda como estaba.
   #random() {
-    const look = { ...randomLook(), party: profile.look.party };
+    const look = { ...randomLook(), party: this.who.look.party };
     for (const part of ['racket', 'glasses']) {
       const own = (LOOK[part].colors ?? LOOK[part].options).map((_, n) => n).filter((n) => !this.lockOf(part, n));
       look[part] = own[Math.floor(Math.random() * own.length)];
@@ -105,7 +113,7 @@ export class LookScreen {
       this.trying = { part, option, lock };
       this.#mark();
       this.onChange(this.look);
-    } else this.#set({ ...profile.look, [part]: option });
+    } else this.#set({ ...this.who.look, [part]: option });
     this.onView(this.tab.views?.[part] ?? this.tab.view);
     if (part === 'party') this.onParty();
   }
@@ -136,9 +144,9 @@ export class LookScreen {
   // Dorsal: se escribe, o se cambia de uno en uno. Se guarda sumándole uno, porque el cero es sin número.
   #number(part) {
     const total = LOOK[part].count - 1;
-    const choose = (n) => this.#set({ ...profile.look, [part]: n });
+    const choose = (n) => this.#set({ ...this.who.look, [part]: n });
     const step = (by) => {
-      const now = profile.look[part];
+      const now = this.who.look[part];
       choose(now ? ((now - 1 + by + total) % total) + 1 : by > 0 ? 2 : total);
     };
     this.field = element('input', { type: 'text', inputMode: 'numeric', maxLength: 2, placeholder: '–', autocomplete: 'off', ariaLabel: LOOK[part].label });
@@ -165,7 +173,7 @@ export class LookScreen {
 
   #set(look) {
     this.trying = null;
-    setLook(look);
+    this.who.setLook(look);
     this.#mark();
     this.onChange(look);
   }
@@ -176,7 +184,7 @@ export class LookScreen {
       const { label, colors } = LOOK[part];
       const chosen = this.look[part];
       box.firstElementChild.textContent = colors ? `${label}: ${colors[chosen][0].toLowerCase()}` : label;
-      if (box.contains(this.field) && document.activeElement !== this.field) this.field.value = shirtNumber(profile.look);
+      if (box.contains(this.field) && document.activeElement !== this.field) this.field.value = shirtNumber(this.who.look);
       for (const b of box.lastElementChild.children) {
         const on = Number(b.value) === chosen;
         b.classList.toggle('selected', on);
@@ -190,6 +198,6 @@ export class LookScreen {
     if (note) note.textContent = this.trying ? `${prizeName(this.trying.lock)}: reto «${this.trying.lock.title}». ${this.trying.lock.how}.` : LOCKED;
     // Sin nada en la cabeza no hay color que elegir.
     const hatColor = $('look-parts').querySelector('[data-part="hatColor"]');
-    if (hatColor) hatColor.classList.toggle('off', !profile.look.hat);
+    if (hatColor) hatColor.classList.toggle('off', !this.who.look.hat);
   }
 }

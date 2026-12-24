@@ -1,4 +1,7 @@
-// Encima de cada jugador online: su nombre (menos el tuyo) y, durante un momento, lo que dice.
+import { ChargeBar } from './ChargeBar.js';
+
+// Encima de cada jugador: su nombre (online, menos el tuyo) y, durante un momento, lo que dice. Con dos personas en el
+// mismo ordenador, también la fuerza de cada una.
 const SAY_TIME = 2800;
 
 function part(root, className) {
@@ -14,7 +17,8 @@ export class PlayerTags {
     for (const seat of seats) {
       const root = document.createElement('div');
       root.className = 'player-tag';
-      this.tags[seat] = { root, bubble: part(root, 'bubble'), name: part(root, 'name-tag'), timer: null };
+      const [bubble, name, charge] = ['bubble', 'name-tag', 'charge'].map((className) => part(root, className));
+      this.tags[seat] = { root, bubble, name, charge: new ChargeBar(charge), timer: null };
       document.getElementById('hud').append(root);
     }
   }
@@ -29,6 +33,11 @@ export class PlayerTags {
     const { name } = this.tags[seat];
     name.textContent = text;
     name.hidden = !text;
+  }
+
+  setCharge(seat, charge, serve) {
+    this.tags[seat].charge.el.hidden = false;
+    this.tags[seat].charge.set(charge, serve);
   }
 
   say(seat, text) {
@@ -47,6 +56,7 @@ export class PlayerTags {
     for (const seat of Object.keys(this.tags)) {
       this.setName(seat);
       this.say(seat);
+      this.tags[seat].charge.el.hidden = true;
     }
   }
 

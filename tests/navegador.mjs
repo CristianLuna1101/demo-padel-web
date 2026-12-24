@@ -1,5 +1,5 @@
-// Prueba en un navegador de verdad: el juego carga, se cambia de aspecto, se practica, se juega contra la IA y un
-// torneo, se entra en una sala online y se abre sin conexión.
+// Prueba en un navegador de verdad: el juego carga, se cambia de aspecto, se practica, se juega contra la IA (también dos
+// personas) y un torneo, se maneja con un mando, se entra en una sala online y se abre sin conexión.
 // Necesita Chrome y playwright-core, que no forman parte del proyecto:
 //   npm install --no-save playwright-core
 //   npm run test:navegador
@@ -62,6 +62,19 @@ const playing = (page) => page.waitForSelector('#hud.playing', { state: 'attache
 const visible = (page, selector) => page.waitForSelector(selector, { state: 'visible' });
 // El marcador y los avisos se ponen al día en el fotograma siguiente: se espera a que digan lo que toca.
 const shows = (page, id, text) => page.waitForFunction(([i, t]) => new RegExp(t).test(document.getElementById(i).textContent), [id, text]);
+// Un mando de mentira, y pulsar uno de sus botones el tiempo de que el juego lo lea.
+const plugPad = (page) => page.evaluate(() => {
+  const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }));
+  navigator.getGamepads = () => [{ index: 0, id: 'Xbox', connected: true, axes: [0, 0, 0, 0], buttons }];
+});
+const unplugPad = (page) => page.evaluate(() => { navigator.getGamepads = () => []; });
+const pressPad = (page, button) => page.evaluate(async (i) => {
+  const [{ buttons }] = navigator.getGamepads();
+  for (const pressed of [true, false]) {
+    buttons[i] = { pressed, value: Number(pressed) };
+    for (let frames = 0; frames < 2; frames++) await new Promise(requestAnimationFrame);
+  }
+}, button);
 const pauseAndLeave = async (page) => {
   await page.keyboard.press('Escape');
   await page.click('#pause [data-action="menu"]');
@@ -121,8 +134,35 @@ try {
   await shows(page, 'banner', 'Punto|Falta|se repite');
   await pauseAndLeave(page);
 
-  step('Torneo: elegir copa y jugar el primer partido');
+  step('Dos jugadores en el mismo ordenador: saca cada uno con su lado del teclado');
   await page.evaluate(stopDrawing);
+  await page.click('[data-action="duo"]');
+  await page.fill('#duo .mate-name', 'Leo');
+  assert.equal(await page.locator('#duo-keys tr').count(), 5);
+  await page.click('#duo [data-action="duoStart"]');
+  await playing(page);
+  await shows(page, 'name-player', '^Ana y Leo$');
+  await shows(page, 'banner', '^Saca Ana$');
+  await page.keyboard.down('Space');
+  await visible(page, '.player-tag .charge.serve.active');
+  await page.keyboard.up('Space');
+  await shows(page, 'banner', 'Punto|Falta|se repite');
+  await pauseAndLeave(page);
+
+  step('Con un mando se elige en el menú, se saca y se para el partido');
+  await plugPad(page);
+  await pressPad(page, 13);
+  await visible(page, '#menu .primary.pad-focus');
+  // Recién salida una pantalla, el botón espera un momento.
+  for (let i = 0; i < 60 && (await page.locator('#menu').isVisible()); i++) await pressPad(page, 0);
+  await playing(page);
+  await shows(page, 'serve-hint', '^Mantén A ');
+  await pressPad(page, 9);
+  await visible(page, '#pause');
+  await unplugPad(page);
+  await page.click('#pause [data-action="menu"]');
+
+  step('Torneo: elegir copa y jugar el primer partido');
   await page.click('[data-action="tournament"]');
   await page.click('#cup-list button');
   await visible(page, '#rival-name');

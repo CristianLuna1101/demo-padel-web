@@ -22,9 +22,8 @@ export class LessonScreen {
     writeStore(KEY, { seen: true });
   }
 
-  // Qué hay que hacer ahora y, tras cada intento, cómo ha ido.
-  update({ step, drill, state, lastPoint, bannerText }, touching) {
-    const how = drill[touching ? 'touch' : 'desk'];
+  // Qué hay que hacer ahora (how) y, tras cada intento, cómo ha ido.
+  update({ step, drill, state, lastPoint, bannerText }, how) {
     const result = state === 'POINT_OVER' ? (lastPoint.winner === 'player' ? 'good' : 'bad') : '';
     const text = result ? bannerText : how;
     const now = `${step} ${result} ${text}`;

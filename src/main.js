@@ -16,19 +16,21 @@ import { MirroredAI } from './entities/MirroredAI.js';
 import { TeamCoordinator } from './game/TeamCoordinator.js';
 import { MatchManager, SERVE_LIMIT } from './game/MatchManager.js';
 import { FORMATS, DEUCE_RULES } from './game/Scoring.js';
-import { SERVE_CHARGE_TIME, SERVE_SAFE_POWER, serveBoxOf, serveTarget } from './game/Serve.js';
+import { serveBoxOf, serveTarget } from './game/Serve.js';
 import { Practice, DRILLS } from './game/Practice.js';
 import { Lesson } from './game/Lesson.js';
-import { levelOf, levelText } from './game/Rating.js';
+import { Rating, levelOf, levelText } from './game/Rating.js';
 import { loadRecord, saveRecord } from './config/options.js';
 import { COACH, wear } from './config/rivals.js';
 import { cssColor, randomLook, unpackLook } from './config/look.js';
 import { KITS, shirtColors } from './config/shirts.js';
 import { PHRASES } from './config/phrases.js';
 import { options, onOptionChange, rating, setOption, showSummary } from './ui/Menu.js';
-import { profile } from './ui/Profile.js';
+import { pair, profile } from './ui/Profile.js';
 import { LookScreen } from './ui/LookScreen.js';
 import { TournamentScreens } from './ui/TournamentScreens.js';
+import { DuoScreen } from './ui/DuoScreen.js';
+import { ChargeBar } from './ui/ChargeBar.js';
 import { PlayerTags } from './ui/PlayerTags.js';
 import { QuickChat } from './ui/QuickChat.js';
 import { saveCopy } from './ui/Offline.js';
@@ -42,7 +44,9 @@ import { LessonScreen } from './ui/LessonScreen.js';
 import { RoundTable } from './ui/RoundTable.js';
 import { Showcase } from './scene/Showcase.js';
 import { Trophy } from './scene/Trophy.js';
-import { REMATE_CHARGE, KILL } from './game/ShotPlanner.js';
+import { Controls, PAD, isMoveKey } from './input/Controls.js';
+import { MenuPad } from './input/MenuPad.js';
+import { Pilot } from './input/Pilot.js';
 import { TouchControls } from './input/TouchControls.js';
 import { OnlineLobby } from './net/OnlineLobby.js';
 import { OnlineView } from './net/OnlineView.js';
@@ -164,12 +168,13 @@ function showMesh(mesh, on, marker = false) {
   mesh.aimMarker.visible = on && marker;
 }
 for (const m of Object.values(seatMeshes)) showMesh(m, false);
-// Nombre y mensajes encima de cada jugador online.
+// Encima de cada jugador: online, su nombre y lo que dice; con dos en el mismo ordenador, su nombre y su fuerza.
 const TAG_HEIGHT = 2.15;
 const tags = new PlayerTags(Object.keys(SEAT_COLORS));
 const tagPos = new THREE.Vector3();
 function overHead(seat) {
-  tagPos.copy(seatMeshes[seat].root.position).setY(TAG_HEIGHT).project(camera);
+  const mesh = online ? seatMeshes[seat] : { p0: playerMesh, p1: partnerMesh }[seat];
+  tagPos.copy(mesh.root.position).setY(TAG_HEIGHT).project(camera);
   if (tagPos.z > 1 || appState === 'over') return null;
   return { x: ((tagPos.x + 1) / 2) * window.innerWidth, y: ((1 - tagPos.y) / 2) * window.innerHeight };
 }
@@ -223,8 +228,6 @@ const hud = {
   serveHint: document.getElementById('serve-hint'),
   difficulty: document.getElementById('difficulty'),
   shot: document.getElementById('shot'),
-  charge: document.getElementById('charge'),
-  chargeFill: document.getElementById('charge-fill'),
   waitTime: document.getElementById('wait-time'),
   practiceName: document.getElementById('practice-name'),
   practiceStreak: document.getElementById('practice-streak'),
@@ -232,9 +235,7 @@ const hud = {
   practiceBulls: document.getElementById('practice-bulls'),
   practiceTip: document.getElementById('practice-tip'),
 };
-document.getElementById('charge-remate').style.left = `${REMATE_CHARGE * 100}%`;
-document.getElementById('charge-kill').style.left = `${KILL.CHARGE * 100}%`;
-hud.charge.style.setProperty('--safe', `${SERVE_SAFE_POWER * 100}%`);
+const chargeBar = new ChargeBar(document.getElementById('charge'));
 let shotLabel = '';
 let shotLabelTimer = 0;
 let serveFx = false;
@@ -246,23 +247,27 @@ function setHud(key, value) {
   hud[key].textContent = value;
 }
 
-// Barra de fuerza de los golpes y del saque.
+// El aviso del centro deja sitio al marcador, que crece con los nombres y con los sets.
+const scoreBox = document.getElementById('score');
+new ResizeObserver(() => scoreBox.parentElement.style.setProperty('--score', `${scoreBox.offsetWidth}px`)).observe(scoreBox);
+
+// La fuerza que lleva cada uno: abajo o, si juegan dos aquí, encima de su cabeza. Y a quien le toca sacar, cómo se hace.
 function updateChargeBar() {
-  const pct = `${Math.round(player.charge * 100)}%`;
-  if (hudCache.chargePct !== pct) {
-    hudCache.chargePct = pct;
-    hud.chargeFill.style.width = pct;
-    hud.charge.classList.toggle('active', player.charge > 0);
-  }
-  const mine = isMyServe();
-  if (hudCache.chargeServe !== mine) {
-    hudCache.chargeServe = mine;
-    hud.charge.classList.toggle('serve', mine);
-  }
-  const hint = touch.active ? 'Mantén SAQUE para darle fuerza y suelta' : 'Mantén clic o Espacio para darle fuerza y suelta';
-  setHud('serveHint', mine && serveWaiting() ? hint : '');
+  const { duo } = controls;
+  chargeBar.set(duo ? 0 : player.charge, me.serving);
+  if (duo) for (const [seat, pilot] of [['p0', me], ['p1', mate]]) tags.setCharge(seat, pilot.game.player().charge, pilot.serving);
+  setHud('serveHint', serveHint([me, mate].find((pilot) => pilot.canServe)));
 }
 
+function serveHint(pilot) {
+  if (!pilot) return '';
+  const key = pilot.device === 'touch' ? 'SAQUE' : controls.duo || pilot.device === 'pad' ? controls.names(pilot).flat : 'clic o Espacio';
+  const who = controls.duo ? `${pilot.game.player().name}: mantén` : 'Mantén';
+  return `${who} ${key} para darle fuerza y suelta`;
+}
+
+// Cómo se hace un ejercicio con lo que se está jugando.
+const howTo = (drill) => (me.device === 'touch' ? drill.touch : me.device === 'pad' ? controls.padText(drill.pad) : drill.desk);
 const practising = () => !online && match instanceof Practice;
 const learning = () => !online && match instanceof Lesson;
 
@@ -270,13 +275,13 @@ function updatePracticeHud() {
   setHud('difficulty', 'Práctica');
   if (learning()) {
     setHud('banner', '');
-    return lesson.update(match, touch.active);
+    return lesson.update(match, howTo(match.drill));
   }
   setHud('practiceName', match.drill.label);
   setHud('practiceStreak', String(match.streak));
   setHud('practiceBest', String(match.best));
   setHud('practiceBulls', String(match.bulls));
-  setHud('practiceTip', touch.active ? match.drill.touch : match.drill.desk);
+  setHud('practiceTip', howTo(match.drill));
   setHud('banner', match.bannerText);
 }
 
@@ -326,61 +331,34 @@ function showNotice(text) {
 
 // ¿Me toca sacar? Contra la IA y online.
 const onlineServe = () => (online?.view.match?.srvRel === 'me' && online.view.serving ? online.view.match.st : null);
-const serveState = () => (online ? onlineServe() : match.isServing && match.humanServes ? match.state : null);
-const isMyServe = () => serveState() !== null;
-const serveWaiting = () => serveState() === 'SERVE_WAIT';
-// Al sacar, la retícula enseña el punto del cuadro al que irá la bola.
-const shownAim = () => (isMyServe() ? serveTarget(aim, serveBoxOf(player), 1) : aim);
-// Saque: mantener pulsado da fuerza y al soltar se bota la bola, que se golpea sola en lo alto.
-// Hasta entonces se puede seguir apuntando. serveHold dice qué se mantiene pulsado (ratón, tecla o botón táctil).
-let serveHold = null;
-let wasMyServe = false;
-// Lo que se ha pulsado con el punto ya acabado: si se mantiene hasta que toca sacar, da fuerza al saque.
-let serveEarly = null;
+const serves = (who) => match.isServing && match.humanServes && match.serverOf(teams) === who;
 const pointOver = () => ['POINT_OVER', 'FAULT'].includes(online ? online.view.match?.st : match.state);
-
-// Devuelve si la pulsación era para sacar (y entonces no prepara un golpe).
-function serveDown(source) {
-  if (appState !== 'playing') return false;
-  if (pointOver()) serveEarly = source;
-  if (!isMyServe()) return false;
-  if (serveWaiting() && !serveHold) {
-    serveHold = source;
-    player.charge = 0;
+const me = new Pilot({
+  player: () => player,
+  playing: () => appState === 'playing',
+  serving: () => (online ? onlineServe() : serves(player) ? match.state : null),
+  pointOver,
+  serve() {
+    if (online) online.net.send({ t: 'serve', aim: { x: me.aim.x, z: me.aim.z }, p: player.charge });
+    else match.startServe(ball, { power: player.charge, aim: me.aim });
+  },
+  onHold() {
     // En el móvil la ayuda taparía la barra de fuerza.
-    if (touch.active && helpTimer > 0) {
-      helpTimer = 0;
-      updateHelp();
-    }
-  }
-  return true;
-}
-
-function serveUp(source) {
-  if (serveEarly === source) serveEarly = null;
-  if (serveHold !== source) return;
-  serveHold = null;
-  if (appState !== 'playing' || !serveWaiting()) return;
-  if (online) online.net.send({ t: 'serve', aim: { x: aim.x, z: aim.z }, p: player.charge });
-  else match.startServe(ball, { power: player.charge, aim });
-}
-
-function updateServe(dt) {
-  const mine = isMyServe();
-  if (mine) {
-    // Lo que se estuviera pulsando desde antes de acabar el punto no cuenta.
-    if (input.isCharging) {
-      input.isCharging = false;
-      player.charge = 0;
-    }
-    if (serveWaiting() && !wasMyServe) serveHold ??= serveEarly;
-    if (serveHold && serveWaiting()) player.charge = Math.min(1, player.charge + dt / SERVE_CHARGE_TIME);
-    else if (serveWaiting() && !wasMyServe) player.charge = 0;
-  } else if (wasMyServe) player.charge = 0;
-  if (!serveWaiting()) serveHold = null;
-  if (!pointOver()) serveEarly = null;
-  wasMyServe = mine;
-}
+    if (!touch.active || helpTimer <= 0) return;
+    helpTimer = 0;
+    updateHelp();
+  },
+});
+// La segunda persona, cuando se juega en el mismo ordenador: lleva a tu pareja.
+const mate = new Pilot({
+  player: () => partner,
+  playing: () => appState === 'playing' && controls.duo,
+  serving: () => (controls.duo && serves(partner) ? match.state : null),
+  pointOver,
+  serve: () => match.startServe(ball, { power: partner.charge, aim: mate.aim }),
+});
+// Al sacar, la retícula enseña el punto del cuadro al que irá la bola.
+const shownAim = (pilot) => (pilot.serving ? serveTarget(pilot.aim, serveBoxOf(pilot.game.player()), 1) : pilot.aim);
 
 const rand = (min, max) => min + Math.random() * (max - min);
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
@@ -393,61 +371,64 @@ function launchTestBall() {
   ball.active = true;
 }
 
-const keys = new Set();
-const aim = { x: 0, z: -6 };
-const input = { moveX: 0, moveZ: 0, aimX: 0, aimZ: -6, hitType: 'flat', isCharging: false, releaseHit: false, blockHit: false };
-let chargeButton = -1;
 let orbitMode = false;
+const menuPad = new MenuPad();
+const controls = new Controls({ me, mate, touching: () => touch.active, onPad: padButton, onPads: padsChanged });
 
-const MOVE_KEYS = {
-  KeyW: [0, -1], ArrowUp: [0, -1],
-  KeyS: [0, 1], ArrowDown: [0, 1],
-  KeyA: [-1, 0], ArrowLeft: [-1, 0],
-  KeyD: [1, 0], ArrowRight: [1, 0],
-};
-
-function readMovement() {
-  input.moveX = 0;
-  input.moveZ = 0;
-  for (const code of keys) {
-    const m = MOVE_KEYS[code];
-    if (!m) continue;
-    input.moveX += m[0];
-    input.moveZ += m[1];
-  }
-  input.moveX = clamp(input.moveX + touch.moveX, -1, 1);
-  input.moveZ = clamp(input.moveZ + touch.moveZ, -1, 1);
+// Un botón del mando fuera del juego: elegir, volver o seguir. Devuelve si ya está atendido.
+function padButton(button) {
+  if (appState === 'playing') {
+    if (button !== PAD.START) return false;
+    togglePause();
+  } else if (appState === 'replay') replays.skip();
+  else if (button === PAD.OK) menuPad.press();
+  else if (button === PAD.BACK || (button === PAD.START && appState === 'paused')) goBack();
+  return true;
 }
+
+// Si a alguien se le acaban las pilas a mitad de un punto, el partido espera.
+function padsChanged(lost) {
+  document.body.classList.toggle('pads', controls.pads.list.length > 0);
+  if (appState === 'duo') duoScreen.show();
+  if (controls.duo) duoScreen.showHelp();
+  if (lost && appState === 'playing') pause();
+}
+
+// Escape, o el botón de volver del mando.
+function goBack() {
+  if (appState === 'look') return ACTIONS.lookDone();
+  if (SUBMENUS.has(appState)) return ACTIONS.menu();
+  togglePause();
+}
+
+// Lo que hace Intro en cada pantalla.
+const ENTER = { menu: 'start', setup: 'start', duo: 'duoStart', bracket: 'cupMatch' };
 
 window.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement) return;
-  if (MOVE_KEYS[e.code] || e.code === 'Space' || e.code === 'F1') e.preventDefault();
+  if (isMoveKey(e.code) || e.code === 'Space' || e.code === 'F1') e.preventDefault();
   if (appState === 'replay' && e.code !== 'KeyM') return e.repeat || replays.skip();
-  keys.add(e.code);
+  controls.keyDown(e);
   if (e.repeat) return;
-  if (e.code === 'Escape' && appState === 'look') return ACTIONS.lookDone();
-  if (e.code === 'Escape' && SUBMENUS.has(appState)) return ACTIONS.menu();
-  if (e.code === 'Escape' || e.code === 'KeyP') return togglePause();
-  if (e.code === 'Enter' && (appState === 'menu' || appState === 'setup') && !(e.target instanceof HTMLButtonElement)) return ACTIONS.start();
-  if (e.code === 'Enter' && appState === 'bracket' && !(e.target instanceof HTMLButtonElement)) return ACTIONS.cupMatch();
+  if (e.code === 'Escape') return goBack();
+  if (e.code === 'Enter' && ENTER[appState] && !(e.target instanceof HTMLButtonElement)) return ACTIONS[ENTER[appState]]();
   if (e.code === 'F1') return toggleHelp();
+  // Con dos personas en el teclado, las demás teclas están demasiado cerca de las de jugar.
+  if (controls.duo && appState === 'playing') return;
+  if (e.code === 'KeyP') return togglePause();
   if (e.code === 'KeyM') return showNotice(toggleSound());
   if (appState !== 'playing') return;
   if (e.code === 'KeyR' && DEBUG && !online && !match.isServing) launchTestBall();
-  if (e.code === 'Space') serveDown('key');
   if (e.code === 'KeyC') toggleOrbit();
   if (e.code === 'KeyH') shotMarker.enabled = !shotMarker.enabled;
 });
-window.addEventListener('keyup', (e) => {
-  keys.delete(e.code);
-  if (e.code === 'Space') serveUp('key');
-});
+window.addEventListener('keyup', (e) => controls.keyUp(e));
 // Al cambiar de pestaña o de ventana el partido se pausa solo. Si pilla en una repetición, al acabar esta.
 let away = false;
 function autoPause() {
   away = true;
   if (appState === 'playing') return pause();
-  keys.clear();
+  controls.reset();
   touch.reset();
 }
 window.addEventListener('blur', autoPause);
@@ -467,90 +448,58 @@ renderer.domElement.addEventListener('pointermove', (e) => {
   pointer.set((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
   raycaster.setFromCamera(pointer, camera);
   if (!raycaster.ray.intersectPlane(groundPlane, hitPoint)) return;
-  aim.x = clamp(hitPoint.x, AIM_BOUNDS.X_MIN, AIM_BOUNDS.X_MAX);
-  aim.z = clamp(hitPoint.z, AIM_BOUNDS.Z_MIN, AIM_BOUNDS.Z_MAX);
+  controls.pointAt(clamp(hitPoint.x, AIM_BOUNDS.X_MIN, AIM_BOUNDS.X_MAX), clamp(hitPoint.z, AIM_BOUNDS.Z_MIN, AIM_BOUNDS.Z_MAX));
 });
 
-const BUTTON_SHOT = { 0: 'flat', 2: 'lob' };
-
-function shotRequest(e) {
-  if (keys.has('KeyQ')) return 'contrapared';
-  if (e.shiftKey && e.button === 0) return 'drop';
-  return BUTTON_SHOT[e.button];
-}
-
-renderer.domElement.addEventListener('mousedown', (e) => {
-  if (appState !== 'playing' || orbitMode || !BUTTON_SHOT[e.button] || input.isCharging) return;
-  if (e.button === 0 && serveDown('mouse')) return;
-  input.hitType = shotRequest(e);
-  input.isCharging = true;
-  chargeButton = e.button;
-});
-window.addEventListener('mouseup', (e) => {
-  if (e.button === 0) serveUp('mouse');
-  if (orbitMode || !input.isCharging || e.button !== chargeButton) return;
-  input.isCharging = false;
-  input.releaseHit = true;
-});
+renderer.domElement.addEventListener('mousedown', (e) => orbitMode || controls.mouseDown(e));
+window.addEventListener('mouseup', (e) => controls.mouseUp(e));
 renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
+// Al tocar la pista con el dedo, el navegador manda también un clic: sin esto golpearía o sacaría.
+renderer.domElement.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
 
 // Móvil: GOLPE/GLOBO hacen lo mismo que el clic izquierdo/derecho (mantener = cargar, soltar = golpear).
 // La derecha, el revés, la bandeja y el remate salen solos según la bola, como con el ratón.
 const touch = new TouchControls({
-  onHitDown(type) {
-    if (appState !== 'playing' || input.isCharging) return;
-    if (serveDown('touch')) return;
-    input.hitType = type;
-    input.isCharging = true;
-    chargeButton = -1;
-  },
-  onHitUp(fire) {
-    if (serveEarly === 'touch') serveEarly = null;
-    if (serveHold === 'touch') {
-      if (fire) return serveUp('touch');
-      serveHold = null;
-      player.charge = 0;
-    }
-    if (!input.isCharging || chargeButton !== -1) return;
-    input.isCharging = false;
-    input.releaseHit = fire;
-    if (!fire) player.charge = 0;
-  },
+  onHitDown: (type) => me.press('touch', type),
+  onHitUp: (fire) => me.release('touch', fire),
   onPause: () => togglePause(),
   onFirstTouch() {
+    me.device = 'touch';
+    controls.padInUse = false;
     if (appState === 'playing') touch.enterFullscreen();
   },
 });
+if (touch.active) me.device = 'touch';
 // En vertical no se puede jugar bien: se pausa y se pide girar el móvil.
 function checkOrientation() {
   if (touch.portrait && appState === 'playing') togglePause();
 }
 window.addEventListener('resize', checkOrientation);
 
-const controls = new OrbitControls(camera, renderer.domElement);
-controls.target.set(CAMERA_TARGET.x, CAMERA_TARGET.y, CAMERA_TARGET.z);
-controls.enableDamping = true;
-controls.maxPolarAngle = Math.PI / 2 - 0.05;
-controls.minDistance = 3;
-controls.maxDistance = 22;
-controls.enabled = false;
-controls.update();
+const orbit = new OrbitControls(camera, renderer.domElement);
+orbit.target.set(CAMERA_TARGET.x, CAMERA_TARGET.y, CAMERA_TARGET.z);
+orbit.enableDamping = true;
+orbit.maxPolarAngle = Math.PI / 2 - 0.05;
+orbit.minDistance = 3;
+orbit.maxDistance = 22;
+orbit.enabled = false;
+orbit.update();
 
 const camLook = new THREE.Vector3(CAMERA_TARGET.x, CAMERA_TARGET.y, CAMERA_TARGET.z);
 let viewFov = CAMERA_FOV;
 
 function toggleOrbit() {
   orbitMode = !orbitMode;
-  controls.enabled = orbitMode;
-  input.isCharging = false;
+  orbit.enabled = orbitMode;
+  me.input.isCharging = false;
   if (orbitMode) {
-    controls.target.copy(camLook);
-    controls.update();
+    orbit.target.copy(camLook);
+    orbit.update();
   }
 }
 
 function updateGameCamera(dt) {
-  const px = player.pos.x;
+  const px = controls.duo ? (player.pos.x + partner.pos.x) / 2 : player.pos.x;
   const over = Math.max(0, Math.abs(px) - CAMERA_OUT.START);
   const targetX = px * CAMERA_FOLLOW_X + Math.sign(px) * over * CAMERA_OUT.FOLLOW;
   const t = 1 - Math.exp(-6 * dt);
@@ -571,6 +520,7 @@ const screens = {
   menu: document.getElementById('menu'),
   setup: document.getElementById('setup'),
   look: document.getElementById('look'),
+  duo: document.getElementById('duo'),
   cups: document.getElementById('cups'),
   goals: document.getElementById('goals'),
   bracket: document.getElementById('bracket'),
@@ -584,7 +534,7 @@ const screens = {
   over: document.getElementById('over'),
 };
 // Pantallas que se abren desde el menú y vuelven a él.
-const SUBMENUS = new Set(['setup', 'look', 'cups', 'goals', 'bracket', 'drills', 'welcome', 'ready']);
+const SUBMENUS = new Set(['setup', 'duo', 'look', 'cups', 'goals', 'bracket', 'drills', 'welcome', 'ready']);
 const isMenu = (state) => state === 'menu' || state === 'online' || SUBMENUS.has(state);
 let appState = 'menu';
 
@@ -599,15 +549,13 @@ function setAppState(next) {
   document.getElementById('hud').classList.toggle('in-over', next === 'over');
   document.getElementById('hud').classList.toggle('playing', next === 'playing');
   updateHelp();
-  keys.clear();
+  controls.reset();
   touch.reset();
   if (next === 'playing') touch.enterFullscreen();
   impacts.crowd.setActive(['playing', 'over', 'replay'].includes(next) && !(match instanceof Practice));
   if (isMenu(next) || next === 'replay') confetti.stop();
-  input.isCharging = false;
-  input.releaseHit = false;
-  serveHold = serveEarly = null;
   player.charge = 0;
+  if (controls.duo && partner) partner.charge = 0;
   if (orbitMode && next !== 'playing') toggleOrbit();
 }
 
@@ -632,30 +580,31 @@ function closeShowcase() {
 function showOfflineMeshes() {
   showMesh(playerMesh, true, true);
   showMesh(aiMesh, !!ai);
-  showMesh(partnerMesh, !!partner);
+  showMesh(partnerMesh, !!partner, controls.duo);
   showMesh(ai2Mesh, !!ai2);
 }
 
 const challenges = new Challenges();
 const lookScreen = new LookScreen({
-  onChange: (look) => dressOffline([], null, look),
+  onChange: (look) => (lookScreen.who === pair ? dressOffline([], { ...look, name: pair.name }) : dressOffline([], null, look)),
   onView: (view) => showcase.look(view),
-  onParty: () => playerMesh.react('celebra', 2 * PARTY_TIME),
+  onParty: () => showcase.meshes[0].react('celebra', 2 * PARTY_TIME),
   lockOf: (part, option) => challenges.lockOf(part, option),
 });
 
-// prize: si se viene de los retos, el premio que hay que enseñar puesto (ver challenges.js). Al salir se vuelve a ellos.
-let lookPrize = null;
-function openLook(prize = null) {
-  lookPrize = prize;
+// who: a quién se viste. prize: el premio de un reto, que se enseña puesto (ver challenges.js). back: adónde se vuelve.
+let lookBack = 'menu';
+function openLook({ who = profile, prize = null, back = 'menu' } = {}) {
+  lookBack = back;
   setAppState('look');
-  openShowcase([playerMesh], 'look', 'face');
+  lookScreen.dress(who);
+  openShowcase([who === pair ? partnerMesh : playerMesh], 'look', 'face');
   if (prize) lookScreen.pick(prize.part, prize.option);
   else lookScreen.show();
 }
 
 // Retos: se les cuenta cada saque, cada punto y cada partido, y dicen cuáles se acaban de conseguir.
-const goals = new ChallengeScreen({ challenges, onPick: ({ prize }) => openLook(prize) });
+const goals = new ChallengeScreen({ challenges, onPick: ({ prize }) => openLook({ prize, back: 'goals' }) });
 
 function reward(got) {
   if (goals.add(got)) impacts.chime();
@@ -672,17 +621,35 @@ const cups = new TournamentScreens({
   },
 });
 
+// Dos personas en el mismo ordenador, de pareja contra la IA. Tienen un nivel aparte.
+const pairRating = new Rating('padel.nivelPareja');
+const ranked = () => (controls.duo ? pairRating : rating);
+const duoScreen = new DuoScreen({ controls, rating: pairRating, onSwap: showPair });
+
+function showPair() {
+  dressOffline([], { ...pair.look, name: pair.name });
+  openShowcase(duoScreen.swapped ? [partnerMesh, playerMesh] : [playerMesh, partnerMesh], 'duo');
+}
+
+function openDuo() {
+  // Desde ahora la segunda persona lleva siempre el mismo aspecto.
+  pair.setLook(pair.look);
+  setAppState('duo');
+  duoScreen.show();
+  showPair();
+}
+
 // La dificultad también se puede cambiar en mitad de un partido contra la IA.
 onOptionChange((key) => {
   if (key === 'doubles' && appState === 'cups') cups.renderCups();
   if (key !== 'level' || online || cupMatch || practising()) return;
-  player.assist = rivalForce() < ASSIST_FORCE;
+  for (const who of teams.player) who.assist = rivalForce() < ASSIST_FORCE;
   setRivals();
 });
 
 // Fuerza de la IA (ver skillAt en AIController.js): la del torneo, la de tu nivel o la que se haya elegido.
 const FORCE = { easy: 0, medium: 1, hard: 2 };
-const rivalForce = () => cupMatch?.force ?? FORCE[options.level] ?? rating.rivalForce;
+const rivalForce = () => cupMatch?.force ?? FORCE[options.level] ?? ranked().rivalForce;
 const rivalLabel = () => (options.level === 'auto' ? `nivel ${levelText(levelOf(rivalForce()))}` : DIFFICULTY[options.level].label);
 // Con los rivales más flojos se juega con ayuda.
 const ASSIST_FORCE = 0.5;
@@ -692,41 +659,51 @@ const MATE_FORCE = 1;
 // A tu nivel, la IA cambia un poco tras cada punto.
 function setRivals() {
   for (const bot of [ai, ai2]) bot?.setForce(rivalForce());
-  if (partner && !cupMatch) partner.setForce(Math.max(MATE_FORCE, options.level === 'auto' ? rivalForce() : MATE_FORCE));
+  if (partner && !cupMatch && !controls.duo) partner.setForce(Math.max(MATE_FORCE, options.level === 'auto' ? rivalForce() : MATE_FORCE));
 }
-const startMatch = () => beginMatch(null);
+const startMatch = () => beginMatch();
+const playAgain = () => beginMatch({ duo: controls.duo });
 
-// Partido contra la IA: con las opciones del menú o, con cup, el que toca en el torneo.
-function beginMatch(cup) {
+// Partido contra la IA: con las opciones del menú, el que toca en el torneo (cup) o con dos personas aquí (duo).
+function beginMatch({ cup = null, duo = false } = {}) {
   if (online) leaveOnline();
   setOnlineLook(null);
   cupMatch = cup;
-  const doubles = cup ? cup.doubles : options.doubles;
+  controls.split(duo, duoScreen.swapped);
+  const doubles = duo || (cup ? cup.doubles : options.doubles);
+  const assist = rivalForce() < ASSIST_FORCE;
   const rival = (i) => Object.assign(new AIController(undefined, { doubles, force: rivalForce(), style: cup?.rivals[i] }), { name: cup?.rivals[i].name });
-  player = new Player({ assist: rivalForce() < ASSIST_FORCE });
+  const names = duo ? { player: duoScreen.names.join(' y ') } : cup?.names ?? (profile.name ? { player: profile.name } : {});
+  player = new Player({ assist });
   ai = rival(0);
   ai2 = doubles ? rival(1) : null;
-  partner = doubles ? Object.assign(new MirroredAI(PARTNER_LEVEL, { force: cup?.mateForce }), { name: cup?.mate.name }) : null;
-  // Lado fijo de cada uno para el resto (mirando a la red): tú a la derecha, tu compañero a la izquierda.
-  player.homeLane = 1;
-  if (partner) partner.homeLane = -1;
+  partner = duo ? new Player({ assist }) : doubles ? Object.assign(new MirroredAI(PARTNER_LEVEL, { force: cup?.mateForce }), { name: cup?.mate.name }) : null;
+  if (duo) [player.name, partner.name] = duoScreen.names;
+  // Lado fijo de cada uno para el resto (mirando a la red): tú a la derecha y tu compañero a la izquierda. Con dos
+  // personas, cada una en el lado de sus teclas.
+  player.homeLane = duo && !duoScreen.swapped ? -1 : 1;
+  if (partner) partner.homeLane = -player.homeLane;
   ai.homeLane = doubles ? -1 : undefined;
   if (ai2) ai2.homeLane = 1;
   teams = { player: partner ? [player, partner] : [player], ai: ai2 ? [ai, ai2] : [ai] };
-  coordinators = doubles ? [new TeamCoordinator(1, [partner], player), new TeamCoordinator(-1, [ai, ai2])] : [];
+  coordinators = doubles ? [new TeamCoordinator(-1, [ai, ai2])] : [];
+  if (partner && !duo) coordinators.push(new TeamCoordinator(1, [partner], player));
   const look = (who) => who?.wear ?? randomLook();
-  dressOffline(teams.ai.map((_, i) => look(cup?.rivals[i])), doubles ? { ...look(cup?.mate), shirtColor: 0 } : null);
-  const names = cup?.names ?? (profile.name ? { player: profile.name } : {});
-  if (cup) {
-    hud.namePlayer.textContent = names.player;
-    hud.nameAi.textContent = names.ai;
-  }
-  match = new MatchManager(cup ? { deuce: 'golden', format: 'short', names } : { deuce: options.deuce, format: options.format, names });
+  const mateLook = duo ? { ...pair.look, name: pair.name } : { ...look(cup?.mate), shirtColor: 0 };
+  dressOffline(teams.ai.map((_, i) => look(cup?.rivals[i])), doubles ? mateLook : null);
+  if (names.player) hud.namePlayer.textContent = names.player;
+  if (names.ai) hud.nameAi.textContent = names.ai;
+  match = new MatchManager(cup ? { deuce: 'golden', format: 'short', names } : { deuce: options.deuce, format: options.format, names, duo });
   match.onNewPoint = () => {
     coordinators.forEach((c) => c.newPoint());
     if (options.level === 'auto' && !cup) setRivals();
   };
   practice3D.hide();
+  if (duo) {
+    tags.setName('p0', player.name);
+    tags.setName('p1', partner.name);
+    duoScreen.showHelp();
+  }
   beginOffline();
 }
 
@@ -737,6 +714,7 @@ function beginPractice(practice) {
   if (online) leaveOnline();
   setOnlineLook(null);
   cupMatch = null;
+  controls.split(false);
   match = practice;
   player = new Player({ assist: learning() });
   ai = match.drill.coach ? new AIController('coach') : null;
@@ -751,10 +729,11 @@ function beginOffline() {
   const hudClass = document.getElementById('hud').classList;
   hudClass.toggle('practice', practising());
   hudClass.toggle('lesson', learning());
+  hudClass.toggle('duo', controls.duo);
   confetti.stop();
   replays.reset();
   goals.startMatch();
-  rating.startMatch();
+  ranked().startMatch();
   lastPoint = null;
   match.prepareServe(ball, teams);
   prediction = NO_PREDICTION;
@@ -769,14 +748,14 @@ let lastPoint = null;
 function checkPoint() {
   if (match.state === 'SERVE_WAIT' && !practising()) {
     const score = [match.pointLabel('player'), match.pointLabel('ai')];
-    challenges.serve({ mine: match.humanServes, score, level: cupMatch ? null : options.level });
+    challenges.serve({ mine: serves(player), score, level: cupMatch ? null : options.level });
   }
   if (match.lastPoint === lastPoint) return;
   lastPoint = match.lastPoint;
   if (!practising()) {
     celebrate(lastPoint, { player: partner ? [playerMesh, partnerMesh] : [playerMesh], ai: ai2 ? [aiMesh, ai2Mesh] : [aiMesh] });
     reward(challenges.point(lastPoint));
-    rating.point(lastPoint.winner === 'player', rivalForce(), !!partner);
+    ranked().point(lastPoint.winner === 'player', rivalForce(), !!partner && !controls.duo);
     return;
   }
   if (lastPoint.winner !== 'player') return;
@@ -875,7 +854,7 @@ function offerHarder(on) {
 
 function playHarder() {
   setOption('level', HARDER[options.level]);
-  startMatch();
+  playAgain();
 }
 
 // Cómo ha quedado tu nivel tras un partido contra la IA.
@@ -883,8 +862,8 @@ function showLevel(on) {
   const el = document.getElementById('over-level');
   el.hidden = !on;
   if (!on) return;
-  const { change } = rating;
-  el.textContent = `Tu nivel: ${levelText(rating.level)}`;
+  const { change, level } = ranked();
+  el.textContent = `${controls.duo ? 'Vuestro' : 'Tu'} nivel: ${levelText(level)}`;
   const by = document.createElement('span');
   by.className = change < 0 ? 'down' : 'up';
   by.textContent = change ? `${change > 0 ? '▲' : '▼'} ${levelText(Math.abs(change))}` : 'sin cambios';
@@ -896,8 +875,8 @@ function showMatchOver() {
   const sc = match.score;
   const won = sc.winner === 'player';
   const end = cupMatch ? cups.finish(won, [sc.sets[0].player, sc.sets[0].ai]) : {
-    title: won ? '¡Has ganado!' : 'Gana la IA',
-    detail: `${options.doubles ? 'Dobles' : 'Individual'} · IA ${rivalLabel()} · ${rulesText(sc)}`,
+    title: !won ? 'Gana la IA' : controls.duo ? '¡Habéis ganado!' : '¡Has ganado!',
+    detail: `${controls.duo ? 'Dos jugadores' : options.doubles ? 'Dobles' : 'Individual'} · IA ${rivalLabel()} · ${rulesText(sc)}`,
     next: 'Revancha',
   };
   document.getElementById('over-title').textContent = end.title;
@@ -949,18 +928,21 @@ export const ACTIONS = {
   lessonAgain: () => startLesson('drills'),
   lessonSkip: () => ACTIONS[lessonFrom](),
   setup: () => setAppState('setup'),
+  duo: openDuo,
+  duoStart: () => beginMatch({ duo: true }),
   look: () => openLook(),
-  lookDone: () => ACTIONS[lookPrize ? 'goals' : 'menu'](),
+  mateLook: () => openLook({ who: pair, back: 'duo' }),
+  lookDone: () => ACTIONS[lookBack](),
   goals: () => {
     setAppState('goals');
     goals.open();
   },
   tournament: () => cups.open(),
-  cupMatch: () => beginMatch(cups.nextMatch()),
+  cupMatch: () => beginMatch({ cup: cups.nextMatch() }),
   cupQuit: () => cups.quit(),
   resume: togglePause,
-  restart: startMatch,
-  rematch: () => (online ? requestRematch() : cupMatch ? cups.next() : startMatch()),
+  restart: playAgain,
+  rematch: () => (online ? requestRematch() : cupMatch ? cups.next() : playAgain()),
   harder: playHarder,
   bestPoint: () => showReplay(replays.best, 'El mejor punto', openOver),
   replays: () => {
@@ -1050,6 +1032,7 @@ function setOnlineLook(seat, seats = {}) {
 }
 
 function beginOnlineMatch(seat, net, msg) {
+  controls.split(false);
   player = new Player();
   online = { seat, net, view: new OnlineView(seat, msg.seats), seq: 0, rematchSent: false, doubles: msg.mode === '2v2', cup: msg.cup };
   net.on('s', (snap) => online?.net === net && online.view.onSnapshot(snap, performance.now(), net.rtt, player));
@@ -1080,7 +1063,7 @@ function beginOnlineMatch(seat, net, msg) {
   });
   setOnlineLook(seat, msg.seats);
   chat.start(msg.mode);
-  document.getElementById('hud').classList.remove('practice');
+  document.getElementById('hud').classList.remove('practice', 'duo');
   practice3D.hide();
   confetti.stop();
   replays.reset();
@@ -1214,14 +1197,8 @@ function checkOnlinePoint(m) {
 
 function onlineFrame(dt, now) {
   const v = online.view;
-  const active = appState === 'playing';
-  if (active) readMovement();
-  else input.moveX = input.moveZ = 0;
-  touch.updateAim(aim, player.pos, dt);
-  touch.setServe(isMyServe());
-  updateServe(dt);
-  input.aimX = aim.x;
-  input.aimZ = aim.z;
+  const { input, aim } = me;
+  updatePilots(dt);
   const serving = v.serving || !v.hasSnapshot;
   const release = input.releaseHit && !serving;
   const releaseCharge = player.charge;
@@ -1234,7 +1211,7 @@ function onlineFrame(dt, now) {
   v.recordMove(seq, dt, input, !serving);
   // En local solo se anima (carga, swing, lado del golpe): quien decide si hay golpe es el servidor.
   if (serving) {
-    if (!isMyServe()) player.charge = 0;
+    if (!me.serving) player.charge = 0;
     input.isCharging = false;
   } else {
     player.update(dt, { ...input, releaseHit: release, externalMove: true }, { ...v.ball, lastHitBy: 'player' });
@@ -1243,7 +1220,7 @@ function onlineFrame(dt, now) {
   v.update(dt, now, player);
 
   for (const e of v.takeEvents()) {
-    if (e.rel === 'me') touch.buzz();
+    if (e.rel === 'me') buzz(me);
     // La pala ha salido sola con el botón pulsado (salvo que ya sea una pulsación nueva).
     if (e.rel === 'me' && e.auto && input.isCharging && player.charge * CHARGE_TIME > online.net.rtt) player.swingAlone();
     hitFx(v.ballDisplay, speedOf(v.ball.vel), e.shot);
@@ -1284,13 +1261,13 @@ function onlineFrame(dt, now) {
   shotMarker.update(prediction);
 
   const swingProgress = player.swingTimer > 0 ? 1 - player.swingTimer / SWING_TIME : 0;
-  replays.pose(seatMeshes[online.seat], v.meDisplay, shownAim(), swingProgress, player.charge, player.shotSide, player.shotType);
+  replays.pose(seatMeshes[online.seat], v.meDisplay, shownAim(me), swingProgress, player.charge, player.shotSide, player.shotType);
   for (const r of v.others) replays.pose(seatMeshes[r.seat], r.pos, r.aim, r.swing > 0 ? 1 - r.swing / SWING_TIME : 0, r.charge, r.side, r.type);
   // Online no se para el juego para repetir un punto: el mejor se puede ver al acabar.
   if (m) replays.track(dt, v.ballDisplay, m.st, m.last);
   tags.place(overHead);
 
-  if (orbitMode) controls.update(dt);
+  if (orbitMode) orbit.update(dt);
   else updateGameCamera(dt);
   renderFrame();
 }
@@ -1341,10 +1318,54 @@ function updateBotMesh(mesh, bot) {
   replays.pose(mesh, bot.pos, bot.aimPos, bot.swingTimer > 0 ? 1 - bot.swingTimer / SWING_TIME : 0, 0, bot.shotSide, bot.shotType);
 }
 
+function updatePilotMesh(mesh, pilot) {
+  const p = pilot.game.player();
+  replays.pose(mesh, p.pos, shownAim(pilot), p.swingTimer > 0 ? 1 - p.swingTimer / SWING_TIME : 0, p.charge, p.shotSide, p.shotType);
+}
+
 function updateOfflineMeshes() {
-  const swingProgress = player.swingTimer > 0 ? 1 - player.swingTimer / SWING_TIME : 0;
-  replays.pose(playerMesh, player.pos, shownAim(), swingProgress, player.charge, player.shotSide, player.shotType);
-  for (const [mesh, bot] of [[aiMesh, ai], [partnerMesh, partner], [ai2Mesh, ai2]]) if (bot) updateBotMesh(mesh, bot);
+  updatePilotMesh(playerMesh, me);
+  if (controls.duo) updatePilotMesh(partnerMesh, mate);
+  else if (partner) updateBotMesh(partnerMesh, partner);
+  for (const [mesh, bot] of [[aiMesh, ai], [ai2Mesh, ai2]]) if (bot) updateBotMesh(mesh, bot);
+  if (controls.duo) tags.place(overHead);
+}
+
+// Lo que se toca en este fotograma. Fuera del juego, los mandos llevan los menús.
+function readControls(dt) {
+  controls.read();
+  const playing = appState === 'playing';
+  menuPad.update(controls.menuPush, dt, controls.padInUse && !playing);
+  showDevice(playing);
+  for (const { input } of [me, mate]) if (!playing) input.moveX = input.moveZ = 0;
+  if (!playing || !touch.active) return;
+  me.input.moveX = clamp(me.input.moveX + touch.moveX, -1, 1);
+  me.input.moveZ = clamp(me.input.moveZ + touch.moveZ, -1, 1);
+}
+
+// Las explicaciones de la página cambian al coger un mando, con los nombres que tienen sus botones.
+let shownDevice = '';
+function showDevice(playing) {
+  const names = (playing ? me.device === 'pad' && controls.names(me) : controls.menuNames) || {};
+  const device = Object.values(names).join();
+  if (device === shownDevice) return;
+  shownDevice = device;
+  document.body.classList.toggle('pad', !!device);
+  for (const el of document.querySelectorAll('[data-pad]')) el.textContent = names[el.dataset.pad];
+}
+
+function updatePilots(dt) {
+  if (me.device === 'touch') touch.updateAim(me.aim, player.pos, dt);
+  touch.setServe(me.serving);
+  me.update(dt);
+  if (controls.duo) mate.update(dt);
+}
+
+const buzz = (pilot) => (pilot.device === 'pad' ? controls.buzz(pilot) : pilot === me && touch.buzz());
+
+function updatePartner(dt, block, playerHit) {
+  if (controls.duo) return partner.update(dt, mate.input, ball);
+  return !playerHit && partner.update(dt, ball, midpoint(ai.pos, ai2.pos), !block);
 }
 
 function loop(now) {
@@ -1354,6 +1375,7 @@ function loop(now) {
 
   if (appState !== 'paused' || online) arena.update(dt);
   confetti.update(dt);
+  readControls(dt);
   if (online && appState !== 'online') return onlineFrame(dt, now);
   if (appState !== 'playing') {
     if (showcase.active) showcase.update(dt);
@@ -1366,27 +1388,23 @@ function loop(now) {
     return;
   }
 
-  readMovement();
-  touch.updateAim(aim, player.pos, dt);
-  touch.setServe(isMyServe());
-  updateServe(dt);
-  input.aimX = aim.x;
-  input.aimZ = aim.z;
+  updatePilots(dt);
   const serving = match.isServing;
   const serveFlight = match.serveInPlay && ball.bounces === 0;
   // El equipo que resta no puede tocar el saque antes de que bote (la IA sí lo ve venir y se coloca).
   const blockPlayerTeam = serveFlight && match.server === 'ai';
   const blockAiTeam = serveFlight && match.server === 'player';
-  input.blockHit = blockPlayerTeam;
-  const playerHit = !serving && player.update(dt, input, ball);
-  input.releaseHit = false;
+  me.input.blockHit = mate.input.blockHit = blockPlayerTeam;
+  const playerHit = !serving && player.update(dt, me.input, ball);
   for (const c of coordinators) c.update(ball);
   const rivalsPos = partner ? midpoint(player.pos, partner.pos) : player.pos;
-  const partnerHit = !!partner && !serving && !playerHit && partner.update(dt, ball, midpoint(ai.pos, ai2.pos), !blockPlayerTeam);
+  const partnerHit = !!partner && !serving && updatePartner(dt, blockPlayerTeam, playerHit);
+  me.input.releaseHit = mate.input.releaseHit = false;
   const aiHit = !!ai && !serving && ai.update(dt, ball, rivalsPos, !blockAiTeam);
   const ai2Hit = !!ai2 && !serving && !aiHit && ai2.update(dt, ball, rivalsPos, !blockAiTeam);
   // Sin rótulo por golpe: solo se anuncian los puntos (fuera, red, por 3...) en el marcador.
-  if (playerHit) touch.buzz();
+  if (playerHit) buzz(me);
+  if (partnerHit && controls.duo) buzz(mate);
   for (const [hit, who] of [[playerHit, player], [partnerHit, partner], [aiHit, ai], [ai2Hit, ai2]]) if (hit) hitFx(ball.pos, speedOf(ball.vel), who.lastShot);
   shotLabelTimer = Math.max(0, shotLabelTimer - dt);
   if (helpTimer > 0 && (helpTimer -= dt) <= 0) updateHelp();
@@ -1418,7 +1436,7 @@ function loop(now) {
 
   updateOfflineMeshes();
 
-  if (orbitMode) controls.update(dt);
+  if (orbitMode) orbit.update(dt);
   else updateGameCamera(dt);
   renderFrame();
   const clip = !practising() && replays.track(dt, ball.pos, match.state, match.lastPoint);

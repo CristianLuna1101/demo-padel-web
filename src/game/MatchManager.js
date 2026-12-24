@@ -33,11 +33,12 @@ const speedOf = (v) => Math.hypot(v.x, v.y, v.z);
 export class MatchManager {
   // teams en cada llamada: { player: [jugador, compañero?], ai: [rival, rival?] }. El jugador es teams.player[0].
   // names: cómo se llama a cada equipo; si los de la IA tienen nombre propio, se dice quién saca.
-  // points: en un americano, los puntos de la ronda.
-  constructor({ deuce, format, points, online = false, names = {} } = {}) {
+  // points: en un americano, los puntos de la ronda. duo: los dos del equipo del jugador son personas.
+  constructor({ deuce, format, points, online = false, duo = false, names = {} } = {}) {
     this.score = points ? new RoundScore({ total: points }) : new MatchScore({ deuce, format });
     this.stats = new MatchStats();
     this.online = online;
+    this.duo = duo;
     this.names = { ...(online ? ONLINE_NAMES : NAMES), ...names };
     this.serveTag = '';
     // Rotación del saque en dobles: cada vez que a un equipo le vuelve a tocar sacar, saca el otro miembro.
@@ -122,7 +123,7 @@ export class MatchManager {
     const server = this.serverOf(teams);
     const sx = this.#serverX(this.server);
     const s = fieldSign(this.server);
-    this.humanServes = this.online ? !!server.human : server === teams.player[0];
+    this.humanServes = !!server.human;
 
     server.pos.x = sx;
     server.pos.z = s * SERVE_Z;
@@ -154,7 +155,7 @@ export class MatchManager {
 
   #whoServes(name = this.online ? this.names[this.server] : this.server === 'player' ? 'tu compañero' : 'la IA') {
     const second = this.serveTry === 2;
-    if (this.humanServes && !this.online) return second ? 'Tu segundo saque' : 'Tu saque';
+    if (this.humanServes && !this.online && !this.duo) return second ? 'Tu segundo saque' : 'Tu saque';
     return `${second ? 'Segundo saque de' : 'Saca'} ${name}`;
   }
 
@@ -270,13 +271,20 @@ export class MatchManager {
       if (ball.bounces >= 2) return this.endPoint(hitter, 'Doble bote');
     }
     if (physEvents.includes('exit')) {
-      this.bannerText = other === 'player' && !this.online ? '¡Sale de la pista! Sal por la puerta a por ella' : '¡Sale de la pista!';
+      const chase = this.duo ? ' Salid por la puerta a por ella' : ' Sal por la puerta a por ella';
+      this.bannerText = `¡Sale de la pista!${other === 'player' && !this.online ? chase : ''}`;
     }
     if (!ball.active) {
       if (ball.bounces === 0) return this.endPoint(other, 'Bola fuera');
       const lateral = Math.abs(ball.pos.x) > COURT.HALF_WIDTH;
       return this.endPoint(hitter, lateral ? '¡Por 3! Nadie la alcanza' : '¡Por 4! Sale por el fondo');
     }
+  }
+
+  #matchFor(winner) {
+    if (this.online) return `Partido para ${this.names[winner]}`;
+    if (winner === 'player') return this.duo ? '¡Partido para vosotros!' : '¡Partido para ti!';
+    return `Partido para ${this.names.ai === NAMES.ai ? 'la IA' : this.names.ai}`;
   }
 
   // Saque fallado: con el primero toca el segundo; con el segundo se pierde el punto.
@@ -305,7 +313,7 @@ export class MatchManager {
       point: `Punto ${this.names[winner]}`,
       game: `Juego ${this.names[winner]}`,
       set: `Set ${this.names[winner]}`,
-      match: this.score instanceof RoundScore ? 'Fin de la ronda' : this.online ? `Partido para ${this.names[winner]}` : winner === 'player' ? '¡Partido para ti!' : `Partido para ${this.names.ai === NAMES.ai ? 'la IA' : this.names.ai}`,
+      match: this.score instanceof RoundScore ? 'Fin de la ronda' : this.#matchFor(winner),
     };
     let text = `${reason} · ${labels[res.type]}`;
     if (res.decisive) text += ` (${DEUCE_RULES[this.score.deuce].label})`;

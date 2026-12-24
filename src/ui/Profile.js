@@ -1,8 +1,6 @@
-import { packLook, unpackLook } from '../config/look.js';
+import { packLook, randomLook, unpackLook } from '../config/look.js';
 
-// Tu nombre y tu aspecto, guardados en el navegador. Todas las casillas de nombre de la página van a una.
-const NAME_KEY = 'padel.nombre';
-const LOOK_KEY = 'padel.aspecto';
+// Nombre y aspecto de cada persona, guardados en el navegador.
 const NAME_MAX = 16;
 
 function read(key) {
@@ -19,28 +17,45 @@ function write(key, value) {
   } catch {}
 }
 
-export const profile = { name: read(NAME_KEY), look: unpackLook(read(LOOK_KEY)) };
 const listeners = [];
 export const onProfileChange = (fn) => listeners.push(fn);
 const changed = () => listeners.forEach((fn) => fn());
 
-const nameInputs = [...document.querySelectorAll('.player-name')];
-for (const n of nameInputs) {
-  n.maxLength = NAME_MAX;
-  n.value = profile.name;
-  n.addEventListener('input', () => {
-    profile.name = [...n.value].slice(0, NAME_MAX).join('').trim();
-    for (const other of nameInputs) if (other !== n) other.value = profile.name;
-    write(NAME_KEY, profile.name);
-  });
-  n.addEventListener('change', changed);
-  n.addEventListener('keydown', (e) => {
-    if (e.code === 'Enter' || e.code === 'NumpadEnter') n.blur();
-  });
+class Person {
+  #nameKey;
+  #lookKey;
+
+  // inputs: las casillas de la página que son su nombre; todas van a una.
+  constructor(nameKey, lookKey, inputs, look) {
+    this.#nameKey = nameKey;
+    this.#lookKey = lookKey;
+    this.name = read(nameKey);
+    this.look = read(lookKey) || !look ? unpackLook(read(lookKey)) : look;
+    this.inputs = [...document.querySelectorAll(inputs)];
+    for (const n of this.inputs) this.#listen(n);
+  }
+
+  #listen(n) {
+    n.maxLength = NAME_MAX;
+    n.value = this.name;
+    n.addEventListener('input', () => {
+      this.name = [...n.value].slice(0, NAME_MAX).join('').trim();
+      for (const other of this.inputs) if (other !== n) other.value = this.name;
+      write(this.#nameKey, this.name);
+    });
+    n.addEventListener('change', changed);
+    n.addEventListener('keydown', (e) => {
+      if (e.code === 'Enter' || e.code === 'NumpadEnter') n.blur();
+    });
+  }
+
+  setLook(look) {
+    this.look = look;
+    write(this.#lookKey, packLook(look));
+    changed();
+  }
 }
 
-export function setLook(look) {
-  profile.look = look;
-  write(LOOK_KEY, packLook(look));
-  changed();
-}
+export const profile = new Person('padel.nombre', 'padel.aspecto', '.player-name');
+// La segunda persona, cuando se juega en el mismo ordenador. Mientras no se elija su aspecto, uno al azar.
+export const pair = new Person('padel.pareja.nombre', 'padel.pareja.aspecto', '.mate-name', randomLook());

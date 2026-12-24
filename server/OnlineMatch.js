@@ -30,11 +30,7 @@ const round = (v) => Math.round(v * 1000) / 1000;
 const midpoint = (list) => ({ x: list.reduce((s, m) => s + m.pos.x, 0) / list.length, y: 0, z: list.reduce((s, m) => s + m.pos.z, 0) / list.length });
 const emptyInput = () => ({ moveX: 0, moveZ: 0, aimX: 0, aimZ: -6, hitType: 'flat', isCharging: false, releaseHit: false, blockHit: false, externalMove: true });
 
-function makeHuman(seat) {
-  const p = seatTeam(seat) === 'player' ? new Player() : new MirroredPlayer();
-  p.human = true;
-  return p;
-}
+const makeHuman = (seat) => (seatTeam(seat) === 'player' ? new Player() : new MirroredPlayer());
 
 function makeBot(seat, level, doubles) {
   return seatTeam(seat) === 'player' ? new MirroredAI(level) : new AIController(level, { doubles });

@@ -30,7 +30,7 @@
     #score table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
     #score td { padding: 2px 6px; }
     #score .serve { width: 1ch; color: #ffd166; font-size: 11px; }
-    #score .name { min-width: 64px; font-weight: 600; }
+    #score .name { min-width: 64px; max-width: clamp(74px, calc(50vw - 306px), 26vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
     #score .sets { opacity: 0.65; word-spacing: 6px; }
     #score .games { font-weight: 700; text-align: center; min-width: 1.5ch; }
     #score .points { font-size: 18px; font-weight: 700; min-width: 2.5ch; text-align: center; background: rgba(255, 255, 255, 0.08); border-radius: 4px; }
@@ -79,6 +79,7 @@
     .panel .row { display: flex; gap: 8px; justify-content: center; }
     .panel button { font: inherit; font-size: 15px; color: #fff; padding: 9px 16px; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 8px; cursor: pointer; }
     .panel button:hover { background: rgba(255, 255, 255, 0.16); }
+    .panel button.pad-focus { outline: 3px solid #ffd166; outline-offset: 2px; }
     .panel button.selected { background: #2563eb; border-color: #6ea0ff; }
     .panel button.primary { margin-top: 22px; padding: 11px 34px; font-weight: 700; background: #ff6b75; border-color: #ff6b75; }
     .panel .stack { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
@@ -106,7 +107,8 @@
     .side #over-stats :is(th, td):nth-child(2) { width: 40%; }
     #over-sets { font-size: 26px; font-weight: 700; word-spacing: 10px; font-variant-numeric: tabular-nums; }
     /* El aviso, arriba del todo: más abajo taparía al rival y el cuadro al que se saca. */
-    #banner { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); padding: 10px 22px; background: rgba(13, 17, 23, 0.7); border-radius: 10px; font-size: 22px; font-weight: 600; white-space: nowrap; transition: opacity 0.2s; }
+    /* Deja sitio al marcador, que crece con los nombres y los sets (--score: su ancho, que pone src/main.js). */
+    #banner { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); box-sizing: border-box; width: max-content; max-width: max(288px, calc(100vw - 2 * var(--score, 230px) - 44px)); padding: 10px 22px; background: rgba(13, 17, 23, 0.7); border-radius: 10px; font-size: 22px; font-weight: 600; line-height: 1.25; text-align: center; transition: opacity 0.2s; }
     #banner:empty { opacity: 0; }
     #serve-hint { position: absolute; bottom: 124px; left: 50%; transform: translateX(-50%); padding: 4px 12px; background: rgba(13, 17, 23, 0.6); border-radius: 8px; font-size: 14px; white-space: nowrap; }
     #serve-hint:empty { display: none; }
@@ -118,14 +120,17 @@
     #hud.in-over #banner, #hud.in-over #shot, #hud.in-over #serve-hint { display: none; }
     #shot { position: absolute; top: 70px; left: 50%; transform: translateX(-50%); padding: 4px 14px; background: rgba(13, 17, 23, 0.6); border-radius: 8px; font-size: 15px; font-weight: 600; white-space: nowrap; transition: opacity 0.15s; }
     #shot:empty { opacity: 0; }
-    #charge { position: absolute; bottom: 104px; left: 50%; transform: translateX(-50%); width: 180px; height: 8px; background: rgba(13, 17, 23, 0.7); border-radius: 4px; opacity: 0; transition: opacity 0.15s; }
-    #charge.active { opacity: 1; }
-    #charge-fill { width: 0; height: 100%; background: linear-gradient(90deg, #ffd166, #ff6b75); border-radius: 4px; }
-    #charge .tick { position: absolute; top: -3px; width: 2px; height: 14px; background: #fff; opacity: 0.8; }
+    /* Barra de fuerza (src/ui/ChargeBar.js): abajo o, con dos jugadores, encima de cada uno. */
+    .charge { position: relative; width: var(--w); height: 8px; background: rgba(13, 17, 23, 0.7); border-radius: 4px; opacity: 0; transition: opacity 0.15s; }
+    #charge { --w: 180px; position: absolute; bottom: 104px; left: 50%; transform: translateX(-50%); }
+    .player-tag .charge { --w: 96px; }
+    .charge.active { opacity: 1; }
+    .charge i { display: block; width: 0; height: 100%; background: linear-gradient(90deg, #ffd166, #ff6b75); border-radius: 4px; }
+    .charge b { position: absolute; top: -3px; width: 2px; height: 14px; background: #fff; opacity: 0.8; }
     /* Saque: verde hasta donde es seguro y rojo donde empieza a fallar. */
-    #charge.serve { height: 10px; background: linear-gradient(90deg, rgba(74, 222, 128, 0.25) var(--safe), rgba(255, 70, 80, 0.45) var(--safe)); }
-    #charge.serve #charge-fill { background: linear-gradient(90deg, #4ade80 var(--safe), #ffd166 var(--safe), #ff4650); background-size: 180px 100%; }
-    #charge.serve .tick { display: none; }
+    .charge.serve { height: 10px; background: linear-gradient(90deg, rgba(74, 222, 128, 0.25) var(--safe), rgba(255, 70, 80, 0.45) var(--safe)); }
+    .charge.serve i { background: linear-gradient(90deg, #4ade80 var(--safe), #ffd166 var(--safe), #ff4650); background-size: var(--w) 100%; }
+    .charge.serve b { display: none; }
     .menu-panel { position: relative; }
     /* Menú principal: jugar, sus opciones y un botón por cada forma de jugar. */
     .menu-go { display: flex; gap: 8px; margin-top: 14px; }
@@ -137,9 +142,13 @@
     .panel .modes button { display: flex; align-items: center; gap: 11px; min-width: 200px; padding: 11px 14px; text-align: left; }
     .modes svg { flex: none; color: #6ea0ff; }
     .modes small.live { color: #4ade80; opacity: 1; }
-    .panel .goal-btn { position: relative; display: flex; align-items: center; gap: 11px; width: 100%; margin: 8px 0 0; padding: 8px 14px; }
-    .goal-btn svg { flex: none; margin: 0 2px; color: #ffd166; }
-    .menu-panel .goal-btn small { margin: 0; white-space: nowrap; }
+    .goal-btn { position: relative; }
+    .modes .goal-btn svg { color: #ffd166; }
+    .goal-btn small { white-space: nowrap; }
+    @media (pointer: coarse) {
+      body:not(.pads) .duo-btn { display: none; }
+      body:not(.pads) .goal-btn { grid-column: 1 / -1; }
+    }
     .goal-track { flex: 1; height: 5px; border-radius: 3px; overflow: hidden; background: rgba(255, 255, 255, 0.14); }
     .goal-track i { display: block; height: 100%; border-radius: 3px; background: #ffd166; }
     .goal-btn.news::after { content: ''; position: absolute; top: -4px; right: -4px; width: 12px; height: 12px; border-radius: 50%; background: #ffd166; box-shadow: 0 0 0 3px #0d1117; }
@@ -215,12 +224,23 @@
     .bracket-panel .row { align-items: center; margin-top: 14px; }
     .panel.bracket-panel button.primary { margin: 0; padding: 11px 20px; }
     .look-go { margin-top: 18px; }
+    /* Dos jugadores: los controles de cada uno. */
+    .side > .duo-panel { width: 400px; }
+    .keys { width: 100%; margin: 12px 0 0; border-collapse: collapse; table-layout: fixed; font-size: 14px; }
+    .keys td, .keys th { padding: 5px 3px; }
+    .keys tbody td { border-top: 1px solid rgba(255, 255, 255, 0.1); font-weight: 700; }
+    .keys tbody td:first-child { font-weight: 400; text-align: left; opacity: 0.75; }
+    .panel .keys input { box-sizing: border-box; width: 100%; font-size: 15px; font-weight: 700; text-align: center; }
+    .duo-panel .hint { margin: 8px 0 10px; }
+    .duo-panel h2 { margin-top: 14px; }
+    .duo-panel .setup-go { margin-top: 14px; }
     .name-field { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 6px 0 12px; font-size: 15px; opacity: 0.9; }
-    .panel .name-field input { font: inherit; width: 12ch; padding: 6px 10px; font-size: 18px; letter-spacing: normal; text-align: left; text-transform: none; color: #fff; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 8px; }
+    .name-field[hidden] { display: none; }
+    .panel .name-field input, .keys input { font: inherit; width: 12ch; padding: 6px 10px; font-size: 18px; letter-spacing: normal; text-align: left; text-transform: none; color: #fff; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 8px; }
     /* Aviso de carga (src/start.js): fuera del panel, para que al desaparecer no se muevan los botones. */
     #boot, #offline-note { position: absolute; top: 100%; left: 0; right: 0; margin-top: 8px; font-size: 13px; color: #c9d1d9; }
     #offline-note { color: #4ade80; }
-    #boot[hidden], #offline-note[hidden], #boot-retry, .boot-failed .menu-go, .boot-failed .modes, .boot-failed .goal-btn, .boot-failed .menu-panel .hint, .boot-failed .boot-spin { display: none; }
+    #boot[hidden], #offline-note[hidden], #boot-retry, .boot-failed .menu-go, .boot-failed .modes, .boot-failed .menu-panel .hint, .boot-failed .boot-spin { display: none; }
     #boot.can-retry #boot-retry, .boot-failed #boot-retry { display: inline-block; }
     .panel #boot-retry { margin: 8px auto 0; }
     #boot.can-retry #boot-retry { margin: 0 0 0 10px; padding: 4px 12px; }
@@ -272,7 +292,7 @@
     body.touch #searching { top: calc(env(safe-area-inset-top) + 66px); right: calc(env(safe-area-inset-right) + 12px); }
     /* Encima de cada jugador online: su nombre y lo que dice (src/ui/PlayerTags.js). */
     .player-tag { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 7px; white-space: nowrap; pointer-events: none; will-change: transform; }
-    .player-tag > [hidden], #hud.online .ai-only, #hud:not(.online) .online-only { display: none; }
+    .player-tag > [hidden], #hud:not(.playing) :is(.name-tag, .player-tag .charge), #hud.online .ai-only, #hud:not(.online) .online-only { display: none; }
     .name-tag { padding: 2px 8px; border-radius: 6px; font-size: 13px; font-weight: 600; background: rgba(13, 17, 23, 0.6); }
     .bubble { position: relative; padding: 5px 12px; font-size: 15px; font-weight: 700; color: #0d1117; background: #fff; border-radius: 14px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); animation: pop 0.18s ease-out; }
     .bubble::after { content: ''; position: absolute; left: 50%; bottom: -5px; width: 10px; height: 10px; margin-left: -5px; background: inherit; transform: rotate(45deg); }
@@ -339,8 +359,10 @@
     .t-btn.pressed { transform: scale(0.93); border-color: #fff; filter: brightness(1.3); }
     .t-pause { position: absolute; top: calc(env(safe-area-inset-top) + 12px); right: calc(env(safe-area-inset-right) + 12px); width: 44px; height: 44px; pointer-events: auto; font: 700 14px system-ui, sans-serif; color: #fff; background: rgba(13, 17, 23, 0.72); border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 10px; }
     body.touch #difficulty { right: calc(env(safe-area-inset-right) + 66px); }
+    body.touch #hud { --free: calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right)); }
     body.touch #score, body.touch #practice { left: calc(env(safe-area-inset-left) + 14px); }
     body.touch #practice { max-width: 200px; padding: 8px 12px; }
+    body.touch #score .name { min-width: 44px; max-width: clamp(50px, calc(var(--free) / 2 - 259px), 22vw); }
     body.touch #lesson { top: calc(env(safe-area-inset-top) + 6px); width: min(420px, calc(100vw - 210px - env(safe-area-inset-left) - env(safe-area-inset-right))); padding: 7px 12px 8px; }
     body.touch #lesson .dots { position: absolute; top: 14px; left: 14px; gap: 4px; margin: 0; }
     body.touch #lesson i { width: 12px; }
@@ -352,12 +374,13 @@
     #hud.lesson :is(.t-small, .t-lob), #hud.lesson[data-use="move"] .t-hit { display: none; }
     #hud.lesson[data-use="move"] .t-base:not(.on), #hud.lesson[data-use="hit"] .t-hit:not(.pressed) { animation: glow 1.2s ease-in-out infinite alternate; }
     @keyframes glow { to { box-shadow: 0 0 0 7px rgba(255, 255, 255, 0.45); } }
-    body.touch #controls-hint, body.touch .desk, body:not(.touch) .touch-only, body.touch .hint.keys { display: none; }
+    body.touch #controls-hint, body:is(.touch, .pad) :is(.desk, .hint.keys), body:not(.touch) .touch-only, body:not(.pad) .pad-only, body.pad .touch-only { display: none; }
+    body.pad #hud.playing #touch, body.touch #hud.duo #controls, #hud.duo #controls > span, #hud:not(.duo) #duo-help { display: none; }
     @media (pointer: coarse) { .hint.keys { display: none; } }
     /* La ayuda, en el hueco que dejan la palanca y los botones. */
     body.touch #controls { left: calc(50% - 19px); bottom: auto; top: 34%; transform: translateX(-50%); width: min(520px, calc(100vw - 390px - env(safe-area-inset-left) - env(safe-area-inset-right))); font-size: 11px; text-align: center; padding: 8px 12px; background: rgba(13, 17, 23, 0.6); border-radius: 10px; opacity: 0.9; }
     body.touch #controls.hidden { opacity: 0; }
-    body.touch #banner { --free: calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right)); z-index: 1; top: calc(env(safe-area-inset-top) + 8px); box-sizing: border-box; width: max-content; max-width: max(180px, calc(var(--free) - 460px)); padding: 5px 14px; font-size: 16px; line-height: 1.25; text-align: center; white-space: normal; }
+    body.touch #banner { z-index: 1; top: calc(env(safe-area-inset-top) + 8px); max-width: max(160px, calc(var(--free) - 2 * var(--score, 230px) - 44px)); padding: 5px 14px; font-size: 16px; }
     body.touch #hud.practice #banner { max-width: max(150px, calc(var(--free) - 500px)); }
     body.touch #serve-hint { bottom: calc(env(safe-area-inset-bottom) + 10px); font-size: 12px; }
     body.touch #charge { bottom: calc(env(safe-area-inset-bottom) + 160px); }
@@ -454,6 +477,11 @@
       .panel .swatches { gap: 5px; }
       .panel .swatches button { width: 26px; height: 26px; }
       .look-go { margin-top: 8px; }
+      .duo-panel > :is(p, h2) { display: none; }
+      .keys { margin-top: 4px; font-size: 13px; }
+      .keys td, .keys th { padding: 2px 3px; }
+      .panel .keys input { padding: 3px 6px; font-size: 14px; }
+      .duo-panel .row { margin-top: 8px; }
       /* Más ancho que alto: las pestañas, en una columna a la izquierda. */
       #look .panel { display: grid; grid-template: 'title title' 'tabs name' 'tabs parts' 1fr 'tabs go' / auto 1fr; column-gap: 14px; width: 402px; }
       #look h1 { grid-area: title; }
@@ -479,9 +507,11 @@
       #practice p { font-size: 11px; }
       .goals { margin: 8px 0; }
       .panel .goal { padding: 5px 11px; }
-      .panel .goal-btn { margin-top: 6px; }
     }
     @media (max-height: 500px) and (max-width: 640px) {
+      .side > .duo-panel { width: 330px; padding: 10px 14px; }
+      .duo-panel .row { margin-top: 6px; gap: 5px; }
+      .panel.duo-panel .row button { padding: 6px 9px; font-size: 13px; }
       .screen > .goals-panel { padding: 8px 12px; }
       .goals { gap: 5px; margin: 6px 0; }
       .panel .goal { padding: 5px 9px; font-size: 13px; }
@@ -599,6 +629,8 @@
   <link rel="modulepreload" href="src/config/challenges.js">
   <link rel="modulepreload" href="src/ui/TournamentScreens.js">
   <link rel="modulepreload" href="src/game/Tournament.js">
+  <link rel="modulepreload" href="src/ui/DuoScreen.js">
+  <link rel="modulepreload" href="src/ui/ChargeBar.js">
   <link rel="modulepreload" href="src/ui/PlayerTags.js">
   <link rel="modulepreload" href="src/ui/QuickChat.js">
   <link rel="modulepreload" href="src/ui/MatchSummary.js">
@@ -613,6 +645,10 @@
   <link rel="modulepreload" href="src/ui/RoundTable.js">
   <link rel="modulepreload" href="src/scene/Showcase.js">
   <link rel="modulepreload" href="src/scene/Trophy.js">
+  <link rel="modulepreload" href="src/input/Controls.js">
+  <link rel="modulepreload" href="src/input/Gamepads.js">
+  <link rel="modulepreload" href="src/input/MenuPad.js">
+  <link rel="modulepreload" href="src/input/Pilot.js">
   <link rel="modulepreload" href="src/input/TouchControls.js">
   <link rel="modulepreload" href="src/net/OnlineLobby.js">
   <link rel="modulepreload" href="src/net/NetClient.js">
@@ -645,16 +681,20 @@
     <div id="serve-hint"></div>
     <div id="difficulty"></div>
     <div id="shot"></div>
-    <div id="charge"><div id="charge-fill"></div><div class="tick" id="charge-remate"></div><div class="tick" id="charge-kill"></div></div>
+    <div class="charge" id="charge"></div>
     <div id="controls" class="hidden">
       <span class="touch-only">Mitad izquierda: arrastra el dedo para moverte<br>
       GOLPE: mantén para cargar, desliza para apuntar y suelta · GLOBO, DEJADA y PARED (contrapared), igual<br>
       Bola alta: bandeja o remate solos · Saque: con más fuerza va más rápido, pero puede irse fuera</span>
-      <span class="desk">WASD: Mover | Ratón: Apuntar | Mantén clic para cargar potencia<br>
+      <span class="pad-only">Palanca izquierda: Mover | Palanca derecha: Apuntar; si no la usas, la bola va hacia donde empujas al soltar<br>
+      <b data-pad="flat"></b>: Golpe y saque | <b data-pad="lob"></b>: Globo | <b data-pad="drop"></b>: Dejada | <b data-pad="contrapared"></b>: Contrapared | Gatillos: Golpe y globo<br>
+      Mantén pulsado para cargar potencia y suelta | Bola alta: Bandeja (carga corta) · Remate (carga larga) | Start: Pausa</span>
+      <span class="desk">WASD: Mover | Ratón: Apuntar; sin ratón, la bola va hacia donde te mueves al soltar | Mantén clic para cargar potencia<br>
       Saque: mantén clic o Espacio y suelta; con más fuerza va más rápido, pero puede irse fuera<br>
-      Clic Izq: Golpe | Bola alta: Bandeja (carga corta) · Remate (carga larga) · x3/x4 (carga máx. junto a la red)<br>
-      Clic Der: Globo | Shift + Clic Izq: Dejada | Q + Clic: Contrapared<br>
+      Clic Izq o Espacio: Golpe | Bola alta: Bandeja (carga corta) · Remate (carga larga) · x3/x4 (carga máx. junto a la red)<br>
+      Clic Der o E: Globo | Shift + Clic Izq o F: Dejada | Q + Clic o G: Contrapared<br>
       C: Cámara | H: Ayuda de bote/pared | <span class="ai-only">1 a 4: Dificultad IA</span><span class="online-only">1 a 9: Mensajes</span> | M: Sonido | Esc/P: Pausa | F1: Ocultar esta ayuda</span>
+      <div id="duo-help"></div>
     </div>
     <div id="controls-hint">F1: Controles</div>
     <div id="chat" hidden>
@@ -677,10 +717,11 @@
         <div class="modes">
           <button data-action="tournament"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4h8v6a4 4 0 0 1-8 0zM8 6H4.5v1A3.5 3.5 0 0 0 8 10.5M16 6h3.5v1a3.5 3.5 0 0 1-3.5 3.5M12 14v4M8.5 20h7M10 18h4"/></svg><span><b>Torneo</b><small id="cup-summary">Cuatro copas por ganar</small></span></button>
           <button data-action="online"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c3 2.6 3 14.4 0 17M12 3.5c-3 2.6-3 14.4 0 17"/></svg><span><b>Jugar online</b><small id="online-summary">Con amigos o con quien esté</small></span></button>
+          <button class="duo-btn" data-action="duo"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8.5" cy="8.5" r="3.5"/><path d="M2 20c.5-3.8 3-5.8 6.5-5.8s6 2 6.5 5.8M15.5 5.2a3.5 3.5 0 0 1 0 6.6M17.8 14.6c2.4.6 3.8 2.4 4.2 5.4"/></svg><span><b>Dos jugadores</b><small>En la misma pantalla</small></span></button>
           <button data-action="drills"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".6"/></svg><span><b>Práctica</b><small>Repite cada golpe</small></span></button>
           <button data-action="look"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c.6-4.2 3.6-6.5 7.5-6.5s6.9 2.3 7.5 6.5"/></svg><span><b>Tu jugador</b><small id="name-summary">Pelo, ropa y pala</small></span></button>
+          <button class="goal-btn" id="goal-btn" data-action="goals"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g id="medal"><circle cx="12" cy="15" r="5.5"/><path d="M9 10.3 5.5 3.5h4L12 8.6l2.5-5.1h4L15 10.3M12 12.8l.7 1.4 1.6.2-1.2 1.1.3 1.5-1.4-.7-1.4.7.3-1.5-1.2-1.1 1.6-.2z"/></g></svg><span><b>Retos</b><small id="goal-summary">0 de 12</small></span><span class="goal-track"><i id="goal-bar"></i></span></button>
         </div>
-        <button class="goal-btn" id="goal-btn" data-action="goals"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g id="medal"><circle cx="12" cy="15" r="5.5"/><path d="M9 10.3 5.5 3.5h4L12 8.6l2.5-5.1h4L15 10.3M12 12.8l.7 1.4 1.6.2-1.2 1.1.3 1.5-1.4-.7-1.4.7.3-1.5-1.2-1.1 1.6-.2z"/></g></svg><b>Retos</b><span class="goal-track"><i id="goal-bar"></i></span><small id="goal-summary">0 de 12</small></button>
         <div class="hint keys">Enter: jugar · 1 a 4: dificultad</div>
         <div id="boot" role="status">
           <span class="boot-spin"></span><span id="boot-text">Cargando el juego…</span>
@@ -737,6 +778,24 @@
         <div class="row setup-go"><button class="primary" data-action="start">Empezar</button><button data-action="menu">Volver</button></div>
       </div>
     </div>
+    <div class="screen side" id="duo" hidden>
+      <div class="panel duo-panel">
+        <h1>Dos jugadores</h1>
+        <p>Jugáis de pareja contra la IA, en la misma pantalla.</p>
+        <table class="keys">
+          <thead><tr><td></td><th><input class="player-name" placeholder="Jugador 1" autocomplete="off" spellcheck="false" aria-label="Tu nombre"></th><th><input class="mate-name" placeholder="Jugador 2" autocomplete="off" spellcheck="false" aria-label="El nombre de tu pareja"></th></tr></thead>
+          <tbody id="duo-keys"></tbody>
+        </table>
+        <p class="hint" id="duo-pads"></p>
+        <div class="row"><button type="button" id="duo-swap">Cambiar de lado</button><button data-action="mateLook">Vestir a tu pareja</button></div>
+        <h2>Dificultad</h2>
+        <div class="row" data-option="level">
+          <button data-value="easy">Fácil</button><button data-value="medium">Medio</button><button data-value="hard">Difícil</button><button data-value="auto">A tu nivel</button>
+        </div>
+        <p class="hint" id="duo-level"></p>
+        <div class="row setup-go"><button class="primary" data-action="duoStart">Empezar</button><button data-action="menu">Volver</button></div>
+      </div>
+    </div>
     <div class="screen" id="welcome" hidden>
       <div class="panel narrow">
         <h1>¿Primera vez en la pista?</h1>
@@ -751,7 +810,7 @@
       <div class="panel narrow">
         <h1>¡Ya sabes lo básico!</h1>
         <ul class="tips">
-          <li><b>Globo:</b> <span class="desk">clic derecho</span><span class="touch-only">usa GLOBO</span>. Cuando el rival suba a la red, pásale la bola por encima.</li>
+          <li><b>Globo:</b> <span class="desk">clic derecho o E</span><span class="touch-only">usa GLOBO</span><span class="pad-only">pulsa <b data-pad="lob"></b></span>. Cuando el rival suba a la red, pásale la bola por encima.</li>
           <li><b>En la red:</b> golpea la bola antes de que bote.</li>
           <li><b>A tu nivel:</b> si ganas puntos, el rival juega mejor; si los pierdes, afloja.</li>
         </ul>
@@ -764,8 +823,9 @@
     </div>
     <div class="screen side" id="look" hidden>
       <div class="panel">
-        <h1>Tu jugador</h1>
+        <h1 id="look-title">Tu jugador</h1>
         <label class="name-field">Tu nombre <input class="player-name" placeholder="Jugador" autocomplete="nickname" spellcheck="false"></label>
+        <label class="name-field" hidden>Su nombre <input class="mate-name" placeholder="Jugador 2" autocomplete="off" spellcheck="false"></label>
         <div class="row tabs" id="look-tabs"></div>
         <div id="look-parts"></div>
         <div class="row look-go"><button type="button" id="look-random">Al azar</button><button class="selected" data-action="lookDone">Listo</button></div>
@@ -918,7 +978,7 @@
     <div id="goal-toast" role="status" hidden><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#medal"/></svg><b></b><span></span></div>
     <div class="screen" id="replay" hidden>
       <div class="replay-tag" id="replay-title"></div>
-      <div class="replay-skip"><span class="desk">Haz clic o pulsa una tecla para seguir</span><span class="touch-only">Toca para seguir</span></div>
+      <div class="replay-skip"><span class="desk">Haz clic o pulsa una tecla para seguir</span><span class="touch-only">Toca para seguir</span><span class="pad-only">Pulsa un botón para seguir</span></div>
     </div>
     <div class="screen" id="over" hidden>
       <div class="panel over-panel">

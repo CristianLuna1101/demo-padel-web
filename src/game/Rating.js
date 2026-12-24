@@ -2,7 +2,6 @@ import { readStore, writeStore } from '../config/options.js';
 
 // Tu nivel, del 1 al 7 como en los clubes. Se mueve con cada punto contra la IA: ganárselo a un rival mejor sube más que
 // ganárselo a uno peor, y perderlo, al revés. Los primeros puntos cuentan más, para acertar pronto.
-const KEY = 'padel.nivel';
 const LEVEL = { MIN: 1, MAX: 7, START: 2 };
 const STEP = { FIRST: 0.27, LATER: 0.07, POINTS: 25 };
 // En dobles la mitad del punto es de tu pareja.
@@ -20,8 +19,10 @@ const strength = (force) => (force < 1 ? 1.4 * force : 1.4 + 0.6 * (force - 1));
 export const levelText = (level) => level.toFixed(1).replace('.', ',');
 
 export class Rating {
-  constructor() {
-    const { level, points } = readStore(KEY);
+  // key: dónde se guarda. Dos personas en el mismo ordenador tienen un nivel aparte, como pareja.
+  constructor(key = 'padel.nivel') {
+    this.key = key;
+    const { level, points } = readStore(key);
     this.level = level >= LEVEL.MIN && level <= LEVEL.MAX ? level : LEVEL.START;
     this.points = Number.isInteger(points) && points > 0 ? points : 0;
     this.startMatch();
@@ -47,6 +48,6 @@ export class Rating {
     const step = (STEP.LATER + STEP.FIRST * Math.exp(-this.points / STEP.POINTS)) * (doubles ? DOUBLES_SHARE : 1);
     this.level = Math.min(LEVEL.MAX, Math.max(LEVEL.MIN, this.level + step * ((won ? 1 : 0) - expected)));
     this.points++;
-    writeStore(KEY, { level: Math.round(this.level * 1000) / 1000, points: this.points });
+    writeStore(this.key, { level: Math.round(this.level * 1000) / 1000, points: this.points });
   }
 }

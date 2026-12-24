@@ -36,6 +36,7 @@ const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) / 0.5;
 
 export class Player {
   constructor({ assist = false } = {}) {
+    this.human = true;
     this.assist = assist;
     this.pos = { x: 0, y: 0, z: 7.5 };
     this.charge = 0;
