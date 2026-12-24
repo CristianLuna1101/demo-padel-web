@@ -49,9 +49,26 @@
     #practice .counts span { opacity: 0.75; }
     #practice .counts b { font-size: 17px; }
     #practice p { margin: 0; font-size: 12px; line-height: 1.4; opacity: 0.7; }
+    /* Primeros pasos: una tarjeta que dice qué hacer y, tras cada intento, cómo ha ido. */
+    #lesson { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); box-sizing: border-box; width: min(460px, calc(100vw - 32px)); padding: 12px 18px 14px; background: rgba(13, 17, 23, 0.86); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 12px; text-align: center; }
+    #hud:not(.lesson) #lesson, #hud.lesson :is(#practice, #banner, #serve-hint, #difficulty) { display: none; }
+    #lesson .dots { display: flex; justify-content: center; gap: 6px; margin-bottom: 8px; }
+    #lesson i { width: 28px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.2); }
+    #lesson i.done { background: #4ade80; }
+    #lesson i.now { background: #fff; }
+    #lesson b { font-size: 20px; }
+    #lesson p { display: grid; place-content: center; min-height: 58px; margin: 2px 0 0; font-size: 14px; line-height: 1.38; text-wrap: balance; }
+    #lesson p.good, #lesson p.bad { font-size: 18px; font-weight: 700; color: #4ade80; }
+    #lesson p.bad { color: #ffd166; }
+    #lesson button { position: absolute; top: 10px; right: 10px; padding: 4px 10px; font: inherit; font-size: 12px; color: #fff; background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 7px; cursor: pointer; pointer-events: auto; }
+    .panel.narrow { max-width: 400px; }
+    .panel .tips { margin: 14px 0; padding: 0; list-style: none; text-align: left; font-size: 14px; line-height: 1.45; }
+    .tips li { margin: 10px 0; padding-left: 14px; border-left: 3px solid #4ade80; }
+    .panel button.wide { width: 100%; margin-top: 14px; padding: 9px 12px; text-align: left; }
+    .panel button.wide + .drills { margin-top: 8px; }
     .drills { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 14px 0; }
     .panel .drills button { padding: 8px 12px; text-align: left; }
-    .drills small { display: block; margin-top: 2px; font-size: 12px; opacity: 0.6; }
+    .drills small, .wide small { display: block; margin-top: 2px; font-size: 12px; opacity: 0.6; }
     .screen { position: fixed; inset: 0; display: flex; align-items: flex-start; justify-content: center; overflow-y: auto; background: rgba(13, 17, 23, 0.55); pointer-events: auto; }
     .screen > .panel { margin: auto; }
     .screen[hidden] { display: none; }
@@ -131,6 +148,10 @@
     #goal-toast span { grid-column: 2; font-size: 13px; }
     @keyframes toast { from { opacity: 0; transform: translate(-50%, -14px); } }
     .panel #over-prize { max-width: 330px; min-height: 0; margin: 4px auto 0; line-height: 1.3; text-wrap: balance; }
+    .panel #level-note { margin: 6px 0 0; }
+    #over-level span { font-weight: 700; color: #4ade80; }
+    #over-level span.down { color: #f59e8b; }
+    .panel #over-level { margin: 4px 0 0; }
     .setup-go { align-items: center; margin-top: 20px; }
     .panel .setup-go button.primary { margin: 0; }
     /* Pantallas con jugadores en 3D al lado del panel (src/scene/Showcase.js); en vertical, encima. */
@@ -310,6 +331,17 @@
     body.touch #difficulty { right: calc(env(safe-area-inset-right) + 66px); }
     body.touch #score, body.touch #practice { left: calc(env(safe-area-inset-left) + 14px); }
     body.touch #practice { max-width: 200px; padding: 8px 12px; }
+    body.touch #lesson { top: calc(env(safe-area-inset-top) + 6px); width: min(420px, calc(100vw - 210px - env(safe-area-inset-left) - env(safe-area-inset-right))); padding: 7px 12px 8px; }
+    body.touch #lesson .dots { position: absolute; top: 14px; left: 14px; gap: 4px; margin: 0; }
+    body.touch #lesson i { width: 12px; }
+    body.touch #lesson b { font-size: 15px; }
+    body.touch #lesson p { min-height: 34px; margin: 0; font-size: 12.5px; line-height: 1.32; }
+    body.touch #lesson p.good, body.touch #lesson p.bad { font-size: 15px; }
+    body.touch #lesson button { top: 6px; right: 6px; padding: 5px 11px; }
+    /* En los primeros pasos solo está lo que se usa, y brilla. */
+    #hud.lesson :is(.t-small, .t-lob), #hud.lesson[data-use="move"] .t-hit { display: none; }
+    #hud.lesson[data-use="move"] .t-base:not(.on), #hud.lesson[data-use="hit"] .t-hit:not(.pressed) { animation: glow 1.2s ease-in-out infinite alternate; }
+    @keyframes glow { to { box-shadow: 0 0 0 7px rgba(255, 255, 255, 0.45); } }
     body.touch #controls-hint, body.touch .desk, body:not(.touch) .touch-only, body.touch .hint.keys { display: none; }
     @media (pointer: coarse) { .hint.keys { display: none; } }
     /* La ayuda, en el hueco que dejan la palanca y los botones. */
@@ -344,6 +376,8 @@
       .panel .chips, .panel .swatches { gap: 5px; }
       .panel .chips button { padding: 7px 8px; font-size: 13px; }
       .panel .swatches button { width: 30px; height: 30px; }
+      #setup .row { gap: 5px; }
+      #setup .row button { padding: 8px 9px; font-size: 14px; }
     }
     @media (max-width: 640px) and (orientation: portrait) {
       .screen.side { background: none; }
@@ -385,6 +419,11 @@
     @media (max-height: 600px) and (min-width: 560px) {
       .opts { display: grid; grid-template-columns: auto auto; column-gap: 26px; }
       .opts .row { gap: 6px; }
+    }
+    @media (max-height: 500px) and (max-width: 700px) {
+      .opts .row { flex-wrap: nowrap; gap: 5px; }
+      .panel .opts button { padding: 7px 9px; font-size: 13px; white-space: nowrap; }
+      #level-note { display: none; }
     }
     @media (max-height: 500px) {
       .screen > .panel { padding: 12px 22px; }
@@ -450,6 +489,10 @@
       #over-stats { grid-column: 2; grid-row: 1 / span 2; margin-top: 0; font-size: 13px; }
       #over-chat { grid-column: 1 / -1; }
     }
+    @media (max-height: 680px) {
+      .side > .over-panel { padding: 16px 30px; }
+      .side #over-stats p { display: none; }
+    }
     /* La sala en pantallas bajas: más compacta y, si hay ancho, en dos columnas (el código a la izquierda;
        los equipos y Empezar a la derecha) para que se vea entera. */
     @media (max-height: 640px) {
@@ -498,6 +541,7 @@
   <link rel="modulepreload" href="src/ui/Menu.js">
   <link rel="modulepreload" href="src/config/options.js">
   <link rel="modulepreload" href="src/game/Scoring.js">
+  <link rel="modulepreload" href="src/game/Rating.js">
   <link rel="modulepreload" href="src/ui/Profile.js">
   <link rel="modulepreload" href="src/config/look.js">
   <link rel="modulepreload" href="src/ui/Fullscreen.js">
@@ -537,6 +581,7 @@
   <link rel="modulepreload" href="src/entities/AIController.js">
   <link rel="modulepreload" href="src/entities/MirroredAI.js">
   <link rel="modulepreload" href="src/game/TeamCoordinator.js">
+  <link rel="modulepreload" href="src/game/Lesson.js">
   <link rel="modulepreload" href="src/config/rivals.js">
   <link rel="modulepreload" href="src/config/shirts.js">
   <link rel="modulepreload" href="src/config/phrases.js">
@@ -554,6 +599,7 @@
   <link rel="modulepreload" href="src/scene/Replay.js">
   <link rel="modulepreload" href="src/game/Challenges.js">
   <link rel="modulepreload" href="src/ui/ChallengeScreen.js">
+  <link rel="modulepreload" href="src/ui/LessonScreen.js">
   <link rel="modulepreload" href="src/scene/Showcase.js">
   <link rel="modulepreload" href="src/scene/Trophy.js">
   <link rel="modulepreload" href="src/input/TouchControls.js">
@@ -578,6 +624,12 @@
       <div class="counts"><span>Racha <b id="practice-streak">0</b></span><span>Mejor <b id="practice-best">0</b></span><span>Dianas <b id="practice-bulls">0</b></span></div>
       <p id="practice-tip"></p>
     </div>
+    <div id="lesson">
+      <div class="dots"></div>
+      <b></b>
+      <p></p>
+      <button type="button" data-action="lessonSkip">Saltar</button>
+    </div>
     <div id="banner"></div>
     <div id="serve-hint"></div>
     <div id="difficulty"></div>
@@ -591,7 +643,7 @@
       Saque: mantén clic o Espacio y suelta; con más fuerza va más rápido, pero puede irse fuera<br>
       Clic Izq: Golpe | Bola alta: Bandeja (carga corta) · Remate (carga larga) · x3/x4 (carga máx. junto a la red)<br>
       Clic Der: Globo | Shift + Clic Izq: Dejada | Q + Clic: Contrapared<br>
-      C: Cámara | H: Ayuda de bote/pared | <span class="ai-only">1/2/3: Dificultad IA</span><span class="online-only">1 a 9: Mensajes</span> | M: Sonido | Esc/P: Pausa | F1: Ocultar esta ayuda</span>
+      C: Cámara | H: Ayuda de bote/pared | <span class="ai-only">1 a 4: Dificultad IA</span><span class="online-only">1 a 9: Mensajes</span> | M: Sonido | Esc/P: Pausa | F1: Ocultar esta ayuda</span>
     </div>
     <div id="controls-hint">F1: Controles</div>
     <div id="chat" hidden>
@@ -618,7 +670,7 @@
           <button data-action="look"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c.6-4.2 3.6-6.5 7.5-6.5s6.9 2.3 7.5 6.5"/></svg><span><b>Tu jugador</b><small id="name-summary">Pelo, ropa y pala</small></span></button>
         </div>
         <button class="goal-btn" id="goal-btn" data-action="goals"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g id="medal"><circle cx="12" cy="15" r="5.5"/><path d="M9 10.3 5.5 3.5h4L12 8.6l2.5-5.1h4L15 10.3M12 12.8l.7 1.4 1.6.2-1.2 1.1.3 1.5-1.4-.7-1.4.7.3-1.5-1.2-1.1 1.6-.2z"/></g></svg><b>Retos</b><span class="goal-track"><i id="goal-bar"></i></span><small id="goal-summary">0 de 12</small></button>
-        <div class="hint keys">Enter: jugar · 1/2/3: dificultad</div>
+        <div class="hint keys">Enter: jugar · 1 a 4: dificultad</div>
         <div id="boot" role="status">
           <span class="boot-spin"></span><span id="boot-text">Cargando el juego…</span>
           <button id="boot-retry" type="button" onclick="location.reload()">Reintentar</button>
@@ -648,8 +700,9 @@
           <div>
             <h2>Dificultad</h2>
             <div class="row" data-option="level">
-              <button data-value="easy">Fácil</button><button data-value="medium">Medio</button><button data-value="hard">Difícil</button>
+              <button data-value="easy">Fácil</button><button data-value="medium">Medio</button><button data-value="hard">Difícil</button><button data-value="auto">A tu nivel</button>
             </div>
+            <p class="hint" id="level-note"></p>
           </div>
           <div>
             <h2>Modalidad</h2>
@@ -671,6 +724,31 @@
           </div>
         </div>
         <div class="row setup-go"><button class="primary" data-action="start">Empezar</button><button data-action="menu">Volver</button></div>
+      </div>
+    </div>
+    <div class="screen" id="welcome" hidden>
+      <div class="panel narrow">
+        <h1>¿Primera vez en la pista?</h1>
+        <p>En un minuto aprendes lo justo para jugar: moverte, golpear, usar el cristal y sacar.</p>
+        <div class="stack">
+          <button class="selected" data-action="lesson">Aprender en un minuto</button>
+          <button data-action="firstMatch">Ya sé jugar</button>
+        </div>
+      </div>
+    </div>
+    <div class="screen" id="ready" hidden>
+      <div class="panel narrow">
+        <h1>¡Ya sabes lo básico!</h1>
+        <ul class="tips">
+          <li><b>Globo:</b> <span class="desk">clic derecho</span><span class="touch-only">usa GLOBO</span>. Cuando el rival suba a la red, pásale la bola por encima.</li>
+          <li><b>En la red:</b> golpea la bola antes de que bote.</li>
+          <li><b>A tu nivel:</b> si ganas puntos, el rival juega mejor; si los pierdes, afloja.</li>
+        </ul>
+        <div class="stack">
+          <button class="selected" data-action="start">Jugar un partido</button>
+          <button data-action="lesson">Repetir</button>
+          <button data-action="menu">Volver al menú</button>
+        </div>
       </div>
     </div>
     <div class="screen side" id="look" hidden>
@@ -711,6 +789,7 @@
       <div class="panel">
         <h1>Práctica</h1>
         <p>Elige un golpe y repítelo las veces que quieras</p>
+        <button class="wide" data-action="lessonAgain">Primeros pasos<small>Moverse, golpear, usar el cristal y sacar, en un minuto</small></button>
         <div class="drills" id="drill-list"></div>
         <button data-action="menu">Volver al menú</button>
       </div>
@@ -836,6 +915,7 @@
           <h1 id="over-title"></h1>
           <div id="over-sets"></div>
           <p id="over-detail"></p>
+          <p id="over-level" hidden></p>
           <p class="status" id="over-prize" hidden></p>
           <p class="status" id="over-status"></p>
         </div>

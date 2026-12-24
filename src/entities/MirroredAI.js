@@ -35,6 +35,10 @@ export class MirroredAI {
   get laneX() { return -this.ai.laneX; }
   set laneX(x) { this.ai.laneX = -x; }
 
+  setForce(force) {
+    this.ai.setForce(force);
+  }
+
   setDifficulty(level) {
     this.ai.setDifficulty(level);
   }

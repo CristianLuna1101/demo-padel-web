@@ -107,7 +107,7 @@ export class AIController {
   constructor(level = 'medium', { doubles = false, partner = false, force = null, style } = {}) {
     this.adjust = partner ? PARTNER_ADJUST : doubles ? DOUBLES_ADJUST : null;
     this.setDifficulty(level);
-    if (force !== null) this.skill = skillAt(force, style, this.adjust);
+    if (force !== null) this.setForce(force, style);
     this.pos = { x: HOME.x, y: 0, z: HOME.z };
     this.swingTimer = 0;
     this.shotSide = 'forehand';
@@ -143,6 +143,10 @@ export class AIController {
     if (!DIFFICULTY[level]) return;
     this.level = level;
     this.skill = this.adjust ? { ...DIFFICULTY[level], ...this.adjust[level] } : DIFFICULTY[level];
+  }
+
+  setForce(force, style) {
+    this.skill = skillAt(force, style, this.adjust);
   }
 
   get speed() {

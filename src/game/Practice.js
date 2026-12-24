@@ -183,13 +183,13 @@ export class Practice extends MatchManager {
   #landed(pos, serving) {
     const s = { type: 'serve', wall: false, ...this.shot, x: pos.x, z: pos.z };
     this.shot = null;
-    if (!serving && !this.drill.good(s)) return this.#result(false, this.drill.wrong);
+    if (!serving && !this.drill.good(s)) return this.result(false, this.drill.wrong);
     const t = this.target;
     const bull = !!t && Math.hypot(pos.x - t.x, pos.z - t.z) <= t.r;
     if (bull) this.bulls++;
     this.#count(true);
     if (this.drill.coach) return;
-    this.#result(true, bull ? '¡Diana!' : '¡Dentro!');
+    this.result(true, bull ? '¡Diana!' : '¡Dentro!');
   }
 
   #count(ok) {
@@ -199,7 +199,8 @@ export class Practice extends MatchManager {
     this.best = Math.max(this.best, this.streak);
   }
 
-  #result(ok, text) {
+  // Acaba la bola, buena o mala, y dice por qué.
+  result(ok, text) {
     if (!ok) this.#count(false);
     this.lastPoint = { winner: ok ? 'player' : 'ai', kind: ok ? 'winner' : 'error', type: 'practice', rally: 1 };
     this.bannerText = text;
@@ -212,13 +213,13 @@ export class Practice extends MatchManager {
   // Las reglas del partido dicen quién gana cada bola. Si el que falla es el entrenador, no cuenta.
   endPoint(winner, reason) {
     if (winner === 'player') {
-      this.#result(true, this.drill.coach ? 'Esta no la alcanza el entrenador' : '¡Dentro!');
+      this.result(true, this.drill.coach ? 'Esta no la alcanza el entrenador' : '¡Dentro!');
       return;
     }
-    this.#result(false, MISS[reason] ?? reason.split(' · ')[0]);
+    this.result(false, MISS[reason] ?? reason.split(' · ')[0]);
   }
 
   fault(reason) {
-    this.#result(false, `Falta: ${reason}`);
+    this.result(false, `Falta: ${reason}`);
   }
 }

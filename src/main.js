@@ -18,12 +18,14 @@ import { MatchManager, SERVE_LIMIT } from './game/MatchManager.js';
 import { FORMATS, DEUCE_RULES } from './game/Scoring.js';
 import { SERVE_CHARGE_TIME, SERVE_SAFE_POWER, serveBoxOf, serveTarget } from './game/Serve.js';
 import { Practice, DRILLS } from './game/Practice.js';
-import { LEVELS, loadRecord, saveRecord } from './config/options.js';
+import { Lesson } from './game/Lesson.js';
+import { levelOf, levelText } from './game/Rating.js';
+import { loadRecord, saveRecord } from './config/options.js';
 import { COACH, wear } from './config/rivals.js';
 import { cssColor, randomLook, unpackLook } from './config/look.js';
 import { KITS, shirtColors } from './config/shirts.js';
 import { PHRASES } from './config/phrases.js';
-import { options, onOptionChange, setOption } from './ui/Menu.js';
+import { options, onOptionChange, rating, setOption, showSummary } from './ui/Menu.js';
 import { profile } from './ui/Profile.js';
 import { LookScreen } from './ui/LookScreen.js';
 import { TournamentScreens } from './ui/TournamentScreens.js';
@@ -36,6 +38,7 @@ import { ShotMarker } from './scene/ShotMarker.js';
 import { Replays } from './scene/Replays.js';
 import { Challenges } from './game/Challenges.js';
 import { ChallengeScreen } from './ui/ChallengeScreen.js';
+import { LessonScreen } from './ui/LessonScreen.js';
 import { Showcase } from './scene/Showcase.js';
 import { Trophy } from './scene/Trophy.js';
 import { REMATE_CHARGE, KILL } from './game/ShotPlanner.js';
@@ -260,15 +263,20 @@ function updateChargeBar() {
 }
 
 const practising = () => !online && match instanceof Practice;
+const learning = () => !online && match instanceof Lesson;
 
 function updatePracticeHud() {
+  setHud('difficulty', 'Práctica');
+  if (learning()) {
+    setHud('banner', '');
+    return lesson.update(match, touch.active);
+  }
   setHud('practiceName', match.drill.label);
   setHud('practiceStreak', String(match.streak));
   setHud('practiceBest', String(match.best));
   setHud('practiceBulls', String(match.bulls));
   setHud('practiceTip', touch.active ? match.drill.touch : match.drill.desk);
   setHud('banner', match.bannerText);
-  setHud('difficulty', 'Práctica');
 }
 
 function updateHud() {
@@ -287,7 +295,7 @@ function updateHud() {
   setHud('pointsPlayer', live ? match.pointLabel('player') : '');
   setHud('pointsAi', live ? match.pointLabel('ai') : '');
   setHud('banner', match.bannerText);
-  setHud('difficulty', cupMatch ? cupMatch.title : `IA: ${DIFFICULTY[ai.level].label}`);
+  setHud('difficulty', cupMatch ? cupMatch.title : `IA: ${rivalLabel()}`);
 }
 
 // Al acabar un punto: aplausos, gestos de los jugadores y, si ganas el partido, confeti.
@@ -419,7 +427,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Escape' && appState === 'look') return ACTIONS.lookDone();
   if (e.code === 'Escape' && SUBMENUS.has(appState)) return ACTIONS.menu();
   if (e.code === 'Escape' || e.code === 'KeyP') return togglePause();
-  if (e.code === 'Enter' && (appState === 'menu' || appState === 'setup') && !(e.target instanceof HTMLButtonElement)) return startMatch();
+  if (e.code === 'Enter' && (appState === 'menu' || appState === 'setup') && !(e.target instanceof HTMLButtonElement)) return ACTIONS.start();
   if (e.code === 'Enter' && appState === 'bracket' && !(e.target instanceof HTMLButtonElement)) return ACTIONS.cupMatch();
   if (e.code === 'F1') return toggleHelp();
   if (e.code === 'KeyM') return showNotice(toggleSound());
@@ -566,6 +574,8 @@ const screens = {
   goals: document.getElementById('goals'),
   bracket: document.getElementById('bracket'),
   drills: document.getElementById('drills'),
+  welcome: document.getElementById('welcome'),
+  ready: document.getElementById('ready'),
   online: document.getElementById('online'),
   paused: document.getElementById('pause'),
   waiting: document.getElementById('wait'),
@@ -573,7 +583,7 @@ const screens = {
   over: document.getElementById('over'),
 };
 // Pantallas que se abren desde el menú y vuelven a él.
-const SUBMENUS = new Set(['setup', 'look', 'cups', 'goals', 'bracket', 'drills']);
+const SUBMENUS = new Set(['setup', 'look', 'cups', 'goals', 'bracket', 'drills', 'welcome', 'ready']);
 const isMenu = (state) => state === 'menu' || state === 'online' || SUBMENUS.has(state);
 let appState = 'menu';
 
@@ -665,12 +675,24 @@ const cups = new TournamentScreens({
 onOptionChange((key) => {
   if (key === 'doubles' && appState === 'cups') cups.renderCups();
   if (key !== 'level' || online || cupMatch || practising()) return;
-  player.assist = options.level === 'easy';
-  for (const bot of [ai, ai2]) bot?.setDifficulty(options.level);
+  player.assist = rivalForce() < ASSIST_FORCE;
+  setRivals();
 });
 
-// Los rivales más flojos del torneo juegan como en Fácil, y tú con la misma ayuda.
+// Fuerza de la IA (ver skillAt en AIController.js): la del torneo, la de tu nivel o la que se haya elegido.
+const FORCE = { easy: 0, medium: 1, hard: 2 };
+const rivalForce = () => cupMatch?.force ?? FORCE[options.level] ?? rating.rivalForce;
+const rivalLabel = () => (options.level === 'auto' ? `nivel ${levelText(levelOf(rivalForce()))}` : DIFFICULTY[options.level].label);
+// Con los rivales más flojos se juega con ayuda.
 const ASSIST_FORCE = 0.5;
+// Tu pareja no baja de Medio, aunque los rivales sean más flojos.
+const MATE_FORCE = 1;
+
+// A tu nivel, la IA cambia un poco tras cada punto.
+function setRivals() {
+  for (const bot of [ai, ai2]) bot?.setForce(rivalForce());
+  if (partner && !cupMatch) partner.setForce(Math.max(MATE_FORCE, options.level === 'auto' ? rivalForce() : MATE_FORCE));
+}
 const startMatch = () => beginMatch(null);
 
 // Partido contra la IA: con las opciones del menú o, con cup, el que toca en el torneo.
@@ -679,8 +701,8 @@ function beginMatch(cup) {
   setOnlineLook(null);
   cupMatch = cup;
   const doubles = cup ? cup.doubles : options.doubles;
-  const rival = (i) => Object.assign(new AIController(options.level, { doubles, force: cup?.force, style: cup?.rivals[i] }), { name: cup?.rivals[i].name });
-  player = new Player({ assist: cup ? cup.force < ASSIST_FORCE : options.level === 'easy' });
+  const rival = (i) => Object.assign(new AIController(undefined, { doubles, force: rivalForce(), style: cup?.rivals[i] }), { name: cup?.rivals[i].name });
+  player = new Player({ assist: rivalForce() < ASSIST_FORCE });
   ai = rival(0);
   ai2 = doubles ? rival(1) : null;
   partner = doubles ? Object.assign(new MirroredAI(PARTNER_LEVEL, { force: cup?.mateForce }), { name: cup?.mate.name }) : null;
@@ -699,18 +721,23 @@ function beginMatch(cup) {
     hud.nameAi.textContent = names.ai;
   }
   match = new MatchManager(cup ? { deuce: 'golden', format: 'short', names } : { deuce: options.deuce, format: options.format, names });
-  match.onNewPoint = () => coordinators.forEach((c) => c.newPoint());
+  match.onNewPoint = () => {
+    coordinators.forEach((c) => c.newPoint());
+    if (options.level === 'auto' && !cup) setRivals();
+  };
   practice3D.hide();
   beginOffline();
 }
 
 // Practicar un golpe, con la máquina de bolas o con el entrenador (ver Practice.js).
-function startPractice(drill) {
+const startPractice = (drill) => beginPractice(new Practice(drill, loadRecord(drill)));
+
+function beginPractice(practice) {
   if (online) leaveOnline();
   setOnlineLook(null);
   cupMatch = null;
-  player = new Player();
-  match = new Practice(drill, loadRecord(drill));
+  match = practice;
+  player = new Player({ assist: learning() });
   ai = match.drill.coach ? new AIController('coach') : null;
   if (ai) dressOffline([wear(COACH)]);
   partner = ai2 = null;
@@ -720,10 +747,13 @@ function startPractice(drill) {
 }
 
 function beginOffline() {
-  document.getElementById('hud').classList.toggle('practice', practising());
+  const hudClass = document.getElementById('hud').classList;
+  hudClass.toggle('practice', practising());
+  hudClass.toggle('lesson', learning());
   confetti.stop();
   replays.reset();
   goals.startMatch();
+  rating.startMatch();
   lastPoint = null;
   match.prepareServe(ball, teams);
   prediction = NO_PREDICTION;
@@ -745,6 +775,7 @@ function checkPoint() {
   if (!practising()) {
     celebrate(lastPoint, { player: partner ? [playerMesh, partnerMesh] : [playerMesh], ai: ai2 ? [aiMesh, ai2Mesh] : [aiMesh] });
     reward(challenges.point(lastPoint));
+    rating.point(lastPoint.winner === 'player', rivalForce(), !!partner);
     return;
   }
   if (lastPoint.winner !== 'player') return;
@@ -753,7 +784,16 @@ function checkPoint() {
 }
 
 function saveStreak() {
-  if (match.best > loadRecord(match.id)) saveRecord(match.id, match.best);
+  if (match.id && match.best > loadRecord(match.id)) saveRecord(match.id, match.best);
+}
+
+// Primeros pasos (ver Lesson.js). Al acabar o al saltárselos, al partido o de vuelta a los ejercicios.
+const lesson = new LessonScreen();
+let lessonFrom = null;
+function startLesson(from) {
+  lesson.answered();
+  lessonFrom = from;
+  beginPractice(new Lesson());
 }
 
 function showDrills() {
@@ -825,16 +865,30 @@ function showStats(stats) {
 }
 
 // Tras ganar a la IA se ofrece subir de nivel.
-const harderLevel = () => LEVELS[LEVELS.indexOf(ai.level) + 1];
+const HARDER = { easy: 'medium', medium: 'hard' };
 function offerHarder(on) {
   const btn = document.getElementById('harder');
-  btn.hidden = !on || !harderLevel();
-  if (!btn.hidden) btn.textContent = `Subir a ${DIFFICULTY[harderLevel()].label}`;
+  btn.hidden = !on || !HARDER[options.level];
+  if (!btn.hidden) btn.textContent = `Subir a ${DIFFICULTY[HARDER[options.level]].label}`;
 }
 
 function playHarder() {
-  setOption('level', harderLevel());
+  setOption('level', HARDER[options.level]);
   startMatch();
+}
+
+// Cómo ha quedado tu nivel tras un partido contra la IA.
+function showLevel(on) {
+  const el = document.getElementById('over-level');
+  el.hidden = !on;
+  if (!on) return;
+  const { change } = rating;
+  el.textContent = `Tu nivel: ${levelText(rating.level)}`;
+  const by = document.createElement('span');
+  by.className = change < 0 ? 'down' : 'up';
+  by.textContent = change ? `${change > 0 ? '▲' : '▼'} ${levelText(Math.abs(change))}` : 'sin cambios';
+  el.append(' ', by);
+  showSummary();
 }
 
 function showMatchOver() {
@@ -842,7 +896,7 @@ function showMatchOver() {
   const won = sc.winner === 'player';
   const end = cupMatch ? cups.finish(won, [sc.sets[0].player, sc.sets[0].ai]) : {
     title: won ? '¡Has ganado!' : 'Gana la IA',
-    detail: `${options.doubles ? 'Dobles' : 'Individual'} · IA ${DIFFICULTY[ai.level].label} · ${rulesText(sc)}`,
+    detail: `${options.doubles ? 'Dobles' : 'Individual'} · IA ${rivalLabel()} · ${rulesText(sc)}`,
     next: 'Revancha',
   };
   document.getElementById('over-title').textContent = end.title;
@@ -852,6 +906,7 @@ function showMatchOver() {
   document.getElementById('rematch').textContent = end.next;
   showStats(match.stats);
   offerHarder(won && !cupMatch);
+  showLevel(true);
   document.getElementById('find-again').hidden = true;
   reward(challenges.match({ won, doubles: !!partner, online: false }));
   showOver(() => end.champion && liftCup(end.color));
@@ -884,7 +939,14 @@ function liftCup(color) {
 
 // Qué hace cada botón con data-action (los conecta src/start.js).
 export const ACTIONS = {
-  start: startMatch,
+  start: () => (lesson.fresh ? setAppState('welcome') : startMatch()),
+  firstMatch: () => {
+    lesson.answered();
+    startMatch();
+  },
+  lesson: () => startLesson('start'),
+  lessonAgain: () => startLesson('drills'),
+  lessonSkip: () => ACTIONS[lessonFrom](),
   setup: () => setAppState('setup'),
   look: () => openLook(),
   lookDone: () => ACTIONS[lookPrize ? 'goals' : 'menu'](),
@@ -1097,6 +1159,7 @@ function showOnlineOver(m) {
     `Online · ${d ? '2 contra 2' : '1 contra 1'} · ${rulesText(m)}`;
   showStats(m.stats);
   offerHarder(false);
+  showLevel(false);
   document.getElementById('find-again').hidden = !lobby.room?.quick;
   reward(challenges.match({ won, doubles: d, online: true }));
   showOver();
@@ -1304,6 +1367,7 @@ function loop(now) {
   if (practising()) {
     practice3D.update(match, dt);
     saveStreak();
+    if (match.finished) return setAppState('ready');
   }
   if (match.isOver && match.stateTimer >= MATCH_OVER_DELAY) showMatchOver();
   ballMesh.update(ball.pos, dt);

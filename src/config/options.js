@@ -3,8 +3,9 @@ import { FORMATS, DEUCE_RULES } from '../game/Scoring.js';
 // Opciones del menú y mejores rachas de la práctica. Se guardan en el navegador para la próxima vez.
 const STORAGE_KEY = 'padel.opciones';
 const RECORDS_KEY = 'padel.practica';
-export const LEVELS = ['easy', 'medium', 'hard'];
-const DEFAULTS = { level: 'easy', doubles: false, format: 'set', deuce: 'golden' };
+// 'auto': el rival juega a tu nivel (ver Rating.js).
+export const LEVELS = ['easy', 'medium', 'hard', 'auto'];
+const DEFAULTS = { level: 'auto', doubles: false, format: 'set', deuce: 'golden' };
 const VALID = {
   level: (v) => LEVELS.includes(v),
   doubles: (v) => typeof v === 'boolean',

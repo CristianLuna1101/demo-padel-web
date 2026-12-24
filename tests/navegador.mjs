@@ -100,13 +100,20 @@ try {
   await shows(page, 'practice-name', '^Golpe$');
   await pauseAndLeave(page);
 
-  step('Partido contra la IA: sacar y jugar un punto');
+  step('Primeros pasos: se proponen la primera vez, y se pueden saltar');
   await page.click('[data-action="setup"]');
   await page.click('[data-value="short"]');
-  await shows(page, 'match-summary', 'Corto$');
+  await shows(page, 'match-summary', '^A tu nivel .*Corto$');
   await page.click('#setup [data-action="start"]');
+  await page.click('#welcome [data-action="lesson"]');
+  await playing(page);
+  await shows(page, 'lesson', 'Muévete');
+  await page.click('#lesson button');
+
+  step('Partido contra la IA: sacar y jugar un punto');
   await playing(page);
   await shows(page, 'banner', '^Tu saque$');
+  await shows(page, 'difficulty', '^IA: nivel');
   await page.keyboard.down('Space');
   await page.waitForSelector('#charge.serve.active');
   await page.keyboard.up('Space');
