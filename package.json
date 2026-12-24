@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "start": "node server/server.js",
-    "test": "node --test",
+    "test": "node --test --test-force-exit",
     "test:navegador": "node tests/navegador.mjs",
     "precarga": "node tools/precarga/precarga.mjs"
   },
