@@ -3,7 +3,7 @@ import { cssColor, shirtNumber } from '../config/look.js';
 
 // Nombre y número en la espalda: un trozo de tela del color de la camiseta, con el texto pintado, pegado al tronco.
 // Medidas del modelo (tools/modelos/build-jugador.mjs): radio de la camiseta a cada altura, franja y fondo respecto al ancho.
-const SHIRT = [[1.08, 0.155], [1.18, 0.165], [1.3, 0.19], [1.38, 0.206], [1.435, 0.197], [1.475, 0.168]];
+const SHIRT = [[1.08, 0.16], [1.18, 0.165], [1.3, 0.19], [1.38, 0.206], [1.435, 0.197], [1.475, 0.168]];
 const STRIPE = { BOTTOM: 1.172, TOP: 1.267 };
 const DEPTH = 0.62;
 const TORSO_Y = 0.95;

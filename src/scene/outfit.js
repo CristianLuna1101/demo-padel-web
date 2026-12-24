@@ -22,9 +22,11 @@ export function bodyPieces(look, shirt) {
   const trim = shirt === WHITE ? DARK : WHITE;
   const capped = look.hat === CAP || look.hat === CAP_BACK;
   const pieces = {
-    piel: skin, ojos: DARK, boca: 0x8c3b33, cejas: hair, blanco: WHITE, camiseta: shirt, cadera: bottom,
+    piel: skin, ojos: DARK, boca: 0x8c3b33, cejas: hair, blanco: WHITE, camiseta: shirt,
     [BOTTOMS[look.bottom]]: bottom, zapatilla: lookColor(look, 'shoes'), suela: 0x2b2b2b,
   };
+  // Las mallas tapan la pierna entera.
+  if (BOTTOMS[look.bottom] !== 'mallas') pieces.pierna = skin;
   const cut = capped ? HAIR_UNDER_CAP[look.hair] : HAIR_PIECES[look.hair];
   if (cut) pieces[`pelo_${cut}${capped ? '_gorra' : ''}`] = hair;
   // Con la gorra hacia atrás, el pelo asoma por el hueco de la frente, y la coleta y el moño van en la nuca.

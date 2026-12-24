@@ -100,11 +100,25 @@ const at = (g, x, y, z = 0) => g.translate(x, y, z);
 const parts = {};
 const add = (piece, geo, wfn) => (parts[piece] ??= []).push(skin(geo, wfn));
 
-// Tronco: cadera y camiseta. Abajo sigue a la pelvis, arriba al torso.
+// Tronco: la camiseta va por fuera y tapa la cintura. Abajo sigue a la pelvis (y un poco a los muslos, que la empujan al
+// correr) y arriba al torso.
 const torsoW = (v) => blend('pelvis', 'torso', smooth(0.97, 1.1, v.y));
-const TORSO = [[0.168, 0.935], [0.164, 1.0], [0.155, 1.08], [0.165, 1.18], [0.19, 1.3], [0.206, 1.38], [0.197, 1.435], [0.168, 1.475], [0.12, 1.5], [0.07, 1.513]];
-add('cadera', lathe([[0.0, 0.8], [0.11, 0.805], [0.162, 0.845], [0.172, 0.89], [0.17, 0.95], [0.162, 1.01], [0.0, 1.02]], 18, 0.64), torsoW);
-add('camiseta', lathe([[0.0, 0.93], ...TORSO, [0.0, 1.517]], 18, 0.62), torsoW);
+const DEPTH = 0.62;
+const HEM = { y: 0.915, depth: 0.71, push: 0.3 };
+const TORSO = [[0.186, HEM.y], [0.1845, 0.935], [0.174, 1.0], [0.16, 1.08], [0.165, 1.18], [0.19, 1.3], [0.206, 1.38], [0.197, 1.435], [0.168, 1.475], [0.12, 1.5], [0.07, 1.513]];
+{
+  // El bajo dobla hacia dentro hasta la cintura, para que la tela tenga grosor y desde abajo no se vea el hueco. Es más
+  // hondo que el resto: la cadera cabe holgada.
+  const g = lathe([[0.142, HEM.y + 0.04], [0.18, HEM.y - 0.003], ...TORSO, [0.0, 1.517]], 24);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) p.setZ(i, p.getZ(i) * lerp(HEM.depth, DEPTH, smooth(HEM.y, 1.08, p.getY(i))));
+  add('camiseta', smoothed(g), (v) => {
+    if (v.y > 0.97) return torsoW(v);
+    const push = HEM.push * smooth(0.97, HEM.y, v.y);
+    const right = smooth(-0.1, 0.1, v.x);
+    return [['pelvis', 1 - push], ['thighL', push * (1 - right)], ['thighR', push * right]];
+  });
+}
 add('franja', lathe([[0.1665, 1.172], [0.171, 1.18], [0.186, 1.26], [0.181, 1.267]], 18, 0.63), torsoW);
 add('blanco', lathe([[0.062, 1.49], [0.068, 1.505], [0.062, 1.52]], 14, 0.9), rigid('torso'));
 add('piel', at(new THREE.CylinderGeometry(0.048, 0.055, 0.14, 12), 0, 1.56), (v) => blend('torso', 'head', smooth(1.53, 1.6, v.y)));
@@ -395,27 +409,109 @@ for (const [side, x] of [['L', -0.22], ['R', 0.22]]) {
 }
 
 // ---------- Piernas: rodilla, calcetín, zapatilla y lo que se lleve encima ----------
-const LEG = [[0.075, 0.78], [0.068, 0.62], [0.056, 0.5], [0.054, 0.44], [0.062, 0.34], [0.05, 0.22], [0.038, 0.12]];
-for (const [side, x] of [['L', -0.1], ['R', 0.1]]) {
-  const th = `thigh${side}`, kn = `knee${side}`;
-  const legW = (v) => (v.y > 0.86 ? blend('pelvis', th, smooth(0.95, 0.86, v.y)) : blend(th, kn, smooth(0.53, 0.42, v.y)));
-  add('piel', at(lathe([[0, 0.8], ...LEG, [0, 0.1]], 12), x, 0), legW);
-  add('pantalon', at(lathe([[0, 1.0], [0.045, 0.99], [0.072, 0.96], [0.09, 0.91], [0.097, 0.85], [0.094, 0.7], [0.091, 0.68], [0, 0.675]], 14), x, 0), legW);
-  add('mallas', at(lathe([[0, 1.0], [0.045, 0.99], [0.07, 0.96], [0.086, 0.91], [0.089, 0.86], ...LEG.map(([r, y]) => [r + 0.005, y]), [0.03, 0.115]], 14), x, 0), legW);
-  add('falda', at(lathe([[0, 1.0], [0.045, 0.99], [0.07, 0.96], [0.086, 0.91], [0.089, 0.86], [0.083, 0.77], [0.07, 0.765]], 14), x, 0), legW);
+const LEG = [[0.075, 0.76], [0.068, 0.62], [0.056, 0.5], [0.054, 0.44], [0.062, 0.34], [0.05, 0.22], [0.038, 0.12]];
+const LEG_X = 0.1;
+for (const [side, x] of [['L', -LEG_X], ['R', LEG_X]]) {
+  const kn = `knee${side}`;
+  add('pierna', at(lathe([[0, 0.79], [0.06, 0.785], ...LEG, [0, 0.1]], 12), x, 0), (v) => blend(`thigh${side}`, kn, smooth(0.53, 0.42, v.y)));
   add('blanco', at(lathe([[0.04, 0.09], [0.045, 0.1], [0.044, 0.17], [0.04, 0.18]], 12), x, 0), rigid(kn));
   add('zapatilla', at(new THREE.CapsuleGeometry(0.052, 0.17, 4, 10).rotateX(Math.PI / 2).scale(1, 0.75, 1), x, 0.05, -0.045), rigid(kn));
   add('suela', at(new THREE.BoxGeometry(0.096, 0.02, 0.262), x, 0.01, -0.045), rigid(kn));
 }
+
+// Pantalón y mallas son una sola prenda, sin costuras a la vista. La forma sale de fundir la cadera (un óvalo que se
+// redondea por abajo) con el muslo (un cilindro). Cada mitad es una tela enrollada alrededor de su pierna: por debajo
+// de la entrepierna se cierra sobre sí misma y por encima acaba en el centro, donde se junta con la otra mitad.
+const HIP = { y: 0.93, x: 0.16, front: 0.102, back: 0.112, drop: 0.115, blend: 0.05 };
+const WAIST = 0.955;
+const AROUND = 18;
+
+function legRadius(profile, y) {
+  const i = Math.min(profile.length - 1, Math.max(1, profile.findIndex(([, h]) => h >= y)));
+  const [[r0, y0], [r1, y1]] = [profile[i - 1], profile[i]];
+  return lerp(r0, r1, Math.min(1, Math.max(0, (y - y0) / (y1 - y0))));
+}
+
+// profile: radio de la pernera a cada altura, de abajo arriba. rows: alturas de las filas por debajo de la entrepierna.
+// side: -1 la mitad izquierda, 1 la derecha. fold: filas del bajo, que dobla hacia dentro ([altura, cuánto se mete]).
+function garment(profile, rows, side, fold = []) {
+  const outside = (x, y, z) => {
+    const hip = (Math.hypot(x / HIP.x, Math.min(0, y - HIP.y) / HIP.drop, z / (z < 0 ? HIP.front : HIP.back)) - 1) * HIP.front;
+    const leg = Math.hypot(x - LEG_X, z) - legRadius(profile, y);
+    const melt = Math.max(0, 1 - Math.abs(hip - leg) / HIP.blend);
+    return Math.min(hip, leg) - (melt * melt * HIP.blend) / 4;
+  };
+  const cross = (f, inside, out) => {
+    for (let i = 0; i < 26; i++) {
+      const mid = (inside + out) / 2;
+      if (f(mid) < 0) inside = mid;
+      else out = mid;
+    }
+    return inside;
+  };
+  const crotch = cross((y) => outside(0, y, 0), HIP.y, rows[rows.length - 1]);
+  const above = [0, 0.025, 0.08, 0.17, 0.31, 0.49, 0.68, 0.84, 1].map((t) => lerp(crotch, WAIST, t));
+  const position = [];
+  const normal = [];
+  const index = [];
+  const n = new THREE.Vector3();
+  const E = 0.004;
+  [...fold, ...[...rows, ...above].map((y) => [y, 0])].forEach(([y, inset], j) => {
+    // Hasta dónde llega la tela por delante y por detrás: al centro, o a dar la vuelta entera a la pierna.
+    const edge = (sign) => (y <= crotch ? 0 : cross((z) => outside(0, y, sign * z), 0, 0.2));
+    const [front, back] = [edge(-1), edge(1)];
+    const [from, to] = [-Math.PI + Math.atan2(front, LEG_X), Math.PI - Math.atan2(back, LEG_X)];
+    for (let i = 0; i <= AROUND; i++) {
+      const a = lerp(from, to, i / AROUND);
+      const [dx, dz] = [Math.cos(a), Math.sin(a)];
+      const far = cross((t) => outside(LEG_X + t * dx, y, t * dz), 0, 0.2) - inset;
+      const x = Math.max(0, LEG_X + far * dx);
+      const z = far * dz;
+      position.push(x * side, y, z);
+      if (inset) n.set(-dx, -2, -dz);
+      else n.set(outside(x + E, y, z) - outside(x - E, y, z), outside(x, y + E, z) - outside(x, y - E, z), outside(x, y, z + E) - outside(x, y, z - E));
+      if (y > crotch) n.x *= smooth(0, 0.03, x);
+      n.normalize();
+      normal.push(n.x * side, n.y, n.z);
+      if (!j || i === AROUND) continue;
+      const k = j * (AROUND + 1) + i;
+      const [a0, a1] = side > 0 ? [k, k + 1] : [k + 1, k];
+      const [b0, b1] = [a0 - AROUND - 1, a1 - AROUND - 1];
+      index.push(b0, a0, b1, b1, a0, a1);
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+  g.setIndex(index);
+  return g;
+}
+
+const SHORTS = [[0.0985, 0.668], [0.0975, 0.79], [0.0955, 0.84], [0.088, 0.88], [0.07, 0.915], [0.02, 0.97]];
+const TIGHTS = [[0.0475, 0.145], ...LEG.slice(0, -1).reverse().map(([r, y]) => [r + 0.005, y]), [0.087, 0.84], [0.082, 0.88], [0.068, 0.915], [0.02, 0.97]];
+const UNDER_SKIRT = [[0.0825, 0.752], ...TIGHTS.slice(-4)];
+for (const [side, s] of [['L', -1], ['R', 1]]) {
+  const [own, other, kn] = [`thigh${side}`, side === 'L' ? 'thighR' : 'thighL', `knee${side}`];
+  // En la entrepierna la tela va con las dos piernas a la vez, y se estira entre ellas al correr.
+  const clothW = (v) => {
+    if (v.y < 0.6) return blend(own, kn, smooth(0.53, 0.42, v.y));
+    const follow = smooth(0.97, 0.84, v.y);
+    const shared = 0.5 * (1 - smooth(0, 0.07, Math.abs(v.x))) * smooth(0.7, 0.8, v.y);
+    return [['pelvis', 1 - follow], [own, follow * (1 - shared)], [other, follow * shared]];
+  };
+  add('pantalon', garment(SHORTS, [0.668, 0.7, 0.735, 0.765], s, [[0.705, 0.03], [0.667, 0.009]]), clothW);
+  add('mallas', garment(TIGHTS, [0.145, 0.18, 0.22, 0.28, 0.34, 0.39, 0.42, 0.45, 0.48, 0.51, 0.56, 0.62, 0.69, 0.75], s), clothW);
+  add('falda', garment(UNDER_SKIRT, [0.752, 0.775], s, [[0.775, 0.015], [0.751, 0.006]]), clothW);
+}
 {
-  // Falda con tablas: por arriba sigue a la cadera y el bajo acompaña a las piernas.
-  const profile = [[0.166, 1.015], [0.176, 0.95], [0.193, 0.88], [0.216, 0.8], [0.238, 0.72], [0.226, 0.722], [0.18, 0.84]];
-  const g = lathe(profile, 48, 0.8);
+  // Falda con tablas, con un pantalón corto debajo: por arriba sigue a la cadera y el bajo acompaña a las piernas.
+  const profile = [[0.152, 1.0], [0.16, 0.95], [0.171, 0.915], [0.189, 0.87], [0.214, 0.8], [0.238, 0.72], [0.226, 0.722], [0.18, 0.84]];
+  const g = lathe(profile, 48);
   const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {
     const y = p.getY(i);
-    const pleat = 1 + 0.045 * smooth(0.95, 0.72, y) * Math.cos(Math.atan2(p.getZ(i), p.getX(i)) * 16);
-    p.setXYZ(i, p.getX(i) * pleat, y, p.getZ(i) * pleat);
+    const pleat = 1 + 0.045 * smooth(0.92, 0.74, y) * Math.cos(Math.atan2(p.getZ(i), p.getX(i)) * 16);
+    p.setXYZ(i, p.getX(i) * pleat, y, p.getZ(i) * pleat * lerp(DEPTH, 0.82, smooth(0.95, 0.84, y)));
   }
   add('falda', smoothed(g), (v) => {
     const follow = smooth(0.97, 0.74, v.y) * 0.62;
