@@ -34,6 +34,8 @@ import { renderSummary } from './ui/MatchSummary.js';
 import { predictPlayerHit, StablePrediction } from './game/ShotAssist.js';
 import { ShotMarker } from './scene/ShotMarker.js';
 import { Replays } from './scene/Replays.js';
+import { Challenges } from './game/Challenges.js';
+import { ChallengeScreen } from './ui/ChallengeScreen.js';
 import { Showcase } from './scene/Showcase.js';
 import { Trophy } from './scene/Trophy.js';
 import { REMATE_CHARGE, KILL } from './game/ShotPlanner.js';
@@ -184,8 +186,8 @@ function dressAll(meshes, looks, me) {
   }
 }
 // Contra la IA: tú, tu pareja en dobles y los rivales.
-function dressOffline(rivals = [], mate = null) {
-  const looks = { p0: { ...profile.look, name: profile.name } };
+function dressOffline(rivals = [], mate = null, mine = profile.look) {
+  const looks = { p0: { ...mine, name: profile.name } };
   if (mate) looks.p1 = mate;
   rivals.forEach((look, i) => (looks[`a${i}`] = look));
   dressAll({ p0: playerMesh, p1: partnerMesh, a0: aiMesh, a1: ai2Mesh }, looks, 'p0');
@@ -291,15 +293,20 @@ function updateHud() {
 // Al acabar un punto: aplausos, gestos de los jugadores y, si ganas el partido, confeti.
 const LONG_RALLY = 8;
 const BIG_POINT = { game: 0.6, set: 0.85, match: 1 };
+// Lo que duran los gestos (s): el de un juego, un set o el partido es el que cada uno ha elegido en «Tu jugador».
+const FIST_TIME = 1.3;
+const PARTY_TIME = 1.5;
+const END_TIME = 6;
 function celebrate({ winner, kind, type, rally }, meshes) {
   const nice = kind === 'ace' || rally >= LONG_RALLY ? 0.5 : kind === 'winner' ? 0.35 : 0.2;
   const level = Math.max(BIG_POINT[type] ?? 0, nice);
   arena.cheer(level, winner === 'player' ? 0.8 : 0.45);
   impacts.crowd.cheer(level);
   const match = type === 'match';
-  const mood = type === 'set' || match ? 'celebra' : level >= 0.35 ? 'puno' : null;
-  if (mood) for (const m of meshes[winner]) m.react(mood, match ? 6 : 1.3);
-  if (kind === 'error' || kind === 'double' || match) for (const m of meshes[winner === 'player' ? 'ai' : 'player']) m.react('lamenta', match ? 6 : 1.3);
+  const react = (who, mood, seconds) => meshes[who].forEach((m) => replays.react(m, mood, match ? END_TIME : seconds));
+  if (type !== 'point') react(winner, 'celebra', PARTY_TIME);
+  else if (level >= 0.35) react(winner, 'puno', FIST_TIME);
+  if (kind === 'error' || kind === 'double' || match) react(winner === 'player' ? 'ai' : 'player', 'lamenta', FIST_TIME);
   if (match && winner === 'player') confetti.start();
 }
 
@@ -409,6 +416,7 @@ window.addEventListener('keydown', (e) => {
   if (appState === 'replay' && e.code !== 'KeyM') return e.repeat || replays.skip();
   keys.add(e.code);
   if (e.repeat) return;
+  if (e.code === 'Escape' && appState === 'look') return ACTIONS.lookDone();
   if (e.code === 'Escape' && SUBMENUS.has(appState)) return ACTIONS.menu();
   if (e.code === 'Escape' || e.code === 'KeyP') return togglePause();
   if (e.code === 'Enter' && (appState === 'menu' || appState === 'setup') && !(e.target instanceof HTMLButtonElement)) return startMatch();
@@ -555,6 +563,7 @@ const screens = {
   setup: document.getElementById('setup'),
   look: document.getElementById('look'),
   cups: document.getElementById('cups'),
+  goals: document.getElementById('goals'),
   bracket: document.getElementById('bracket'),
   drills: document.getElementById('drills'),
   online: document.getElementById('online'),
@@ -564,12 +573,13 @@ const screens = {
   over: document.getElementById('over'),
 };
 // Pantallas que se abren desde el menú y vuelven a él.
-const SUBMENUS = new Set(['setup', 'look', 'cups', 'bracket', 'drills']);
+const SUBMENUS = new Set(['setup', 'look', 'cups', 'goals', 'bracket', 'drills']);
 const isMenu = (state) => state === 'menu' || state === 'online' || SUBMENUS.has(state);
 let appState = 'menu';
 
 function setAppState(next) {
   if (next !== 'replay') replays.cancel();
+  if (appState === 'look') lookScreen.drop();
   appState = next;
   document.activeElement?.blur();
   if (showcase.active) closeShowcase();
@@ -615,15 +625,29 @@ function showOfflineMeshes() {
   showMesh(ai2Mesh, !!ai2);
 }
 
+const challenges = new Challenges();
 const lookScreen = new LookScreen({
-  onChange: () => dressOffline(),
+  onChange: (look) => dressOffline([], null, look),
   onView: (view) => showcase.look(view),
+  onParty: () => playerMesh.react('celebra', 2 * PARTY_TIME),
+  lockOf: (part, option) => challenges.lockOf(part, option),
 });
 
-function openLook() {
+// prize: si se viene de los retos, el premio que hay que enseñar puesto (ver challenges.js). Al salir se vuelve a ellos.
+let lookPrize = null;
+function openLook(prize = null) {
+  lookPrize = prize;
   setAppState('look');
   openShowcase([playerMesh], 'look', 'face');
-  lookScreen.show();
+  if (prize) lookScreen.pick(prize.part, prize.option);
+  else lookScreen.show();
+}
+
+// Retos: se les cuenta cada saque, cada punto y cada partido, y dicen cuáles se acaban de conseguir.
+const goals = new ChallengeScreen({ challenges, onPick: ({ prize }) => openLook(prize) });
+
+function reward(got) {
+  if (goals.add(got)) impacts.chime();
 }
 
 // Torneo: sus pantallas y, si el partido que se juega es de un torneo, sus datos (ver TournamentScreens.nextMatch).
@@ -699,6 +723,7 @@ function beginOffline() {
   document.getElementById('hud').classList.toggle('practice', practising());
   confetti.stop();
   replays.reset();
+  goals.startMatch();
   lastPoint = null;
   match.prepareServe(ball, teams);
   prediction = NO_PREDICTION;
@@ -711,9 +736,17 @@ function beginOffline() {
 // Fin de cada bola: en un partido se celebra; en la práctica suena el acierto y se guarda la mejor racha.
 let lastPoint = null;
 function checkPoint() {
+  if (match.state === 'SERVE_WAIT' && !practising()) {
+    const score = [match.pointLabel('player'), match.pointLabel('ai')];
+    challenges.serve({ mine: match.humanServes, score, level: cupMatch ? null : options.level });
+  }
   if (match.lastPoint === lastPoint) return;
   lastPoint = match.lastPoint;
-  if (!practising()) return celebrate(lastPoint, { player: partner ? [playerMesh, partnerMesh] : [playerMesh], ai: ai2 ? [aiMesh, ai2Mesh] : [aiMesh] });
+  if (!practising()) {
+    celebrate(lastPoint, { player: partner ? [playerMesh, partnerMesh] : [playerMesh], ai: ai2 ? [aiMesh, ai2Mesh] : [aiMesh] });
+    reward(challenges.point(lastPoint));
+    return;
+  }
   if (lastPoint.winner !== 'player') return;
   impacts.chime();
   practice3D.hit();
@@ -820,6 +853,7 @@ function showMatchOver() {
   showStats(match.stats);
   offerHarder(won && !cupMatch);
   document.getElementById('find-again').hidden = true;
+  reward(challenges.match({ won, doubles: !!partner, online: false }));
   showOver(() => end.champion && liftCup(end.color));
 }
 
@@ -831,6 +865,7 @@ function showOver(dress = () => {}) {
     dress();
   };
   document.getElementById('best-point').hidden = !replays.best;
+  goals.showGot();
   openOver();
 }
 
@@ -842,7 +877,8 @@ function liftCup(color) {
   // Tú a la derecha: la copa va en la mano de ese lado y tu pareja no la tapa.
   openShowcase(partner ? [partnerMesh, playerMesh] : [playerMesh], 'over', 'cup');
   trophy.give(playerMesh, color);
-  for (const m of showcase.meshes) m.react('celebra', Infinity);
+  // Con la copa en alto, así que nada de bailes.
+  for (const m of showcase.meshes) m.react('celebra', Infinity, true);
   confetti.start();
 }
 
@@ -850,7 +886,12 @@ function liftCup(color) {
 export const ACTIONS = {
   start: startMatch,
   setup: () => setAppState('setup'),
-  look: openLook,
+  look: () => openLook(),
+  lookDone: () => ACTIONS[lookPrize ? 'goals' : 'menu'](),
+  goals: () => {
+    setAppState('goals');
+    goals.open();
+  },
   tournament: () => cups.open(),
   cupMatch: () => beginMatch(cups.nextMatch()),
   cupQuit: () => cups.quit(),
@@ -973,6 +1014,7 @@ function beginOnlineMatch(seat, net, msg) {
   practice3D.hide();
   confetti.stop();
   replays.reset();
+  goals.startMatch();
   prediction = NO_PREDICTION;
   shotLabelTimer = 0;
   helpTimer = msg.back ? 0 : HELP_TIME;
@@ -1056,16 +1098,19 @@ function showOnlineOver(m) {
   showStats(m.stats);
   offerHarder(false);
   document.getElementById('find-again').hidden = !lobby.room?.quick;
+  reward(challenges.match({ won, doubles: d, online: true }));
   showOver();
 }
 
 // Aplausos y gestos cuando el servidor dice que ha acabado el punto.
 function checkOnlinePoint(m) {
+  if (m.st === 'SERVE_WAIT') challenges.serve({ mine: m.srvRel === 'me', score: [m.pts.player, m.pts.ai], level: null });
   const over = m.st === 'POINT_OVER' || m.st === 'MATCH_OVER';
   if (over && !online.pointOver && m.last) {
     const meshes = { player: [], ai: [] };
     for (const k of Object.keys(online.view.info)) meshes[online.view.rel(k) === 'rival' ? 'ai' : 'player'].push(seatMeshes[k]);
     celebrate(m.last, meshes);
+    reward(challenges.point(m.last));
   }
   online.pointOver = over;
 }

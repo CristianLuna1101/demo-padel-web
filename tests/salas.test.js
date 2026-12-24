@@ -64,14 +64,14 @@ test('cada uno ve a los demás con el aspecto que han elegido, y los bots llevan
   room.start();
   room.stop();
   const looks = () => Object.fromEntries(Object.entries(ana.start.seats).map(([seat, { look }]) => [seat, look]));
-  assert.deepEqual([looks().p0, looks().a0], ['43202111317a0b', '16501102526000']);
+  assert.deepEqual([looks().p0, looks().a0], ['43202111317a0b00', '1650110252600000']);
   assert.deepEqual(beto.start.seats, ana.start.seats);
   for (const look of Object.values(looks())) assert.equal(cleanLook(look), look);
   for (const bot of ['p1', 'a1']) assert.equal(unpackLook(looks()[bot]).shirtColor, 0, 'los bots llevan el color de su equipo');
   const member = cut(room, beto);
-  assert.equal(ana.notice.look, '16501102526000', 'el bot que le sustituye lleva su aspecto');
+  assert.equal(ana.notice.look, '1650110252600000', 'el bot que le sustituye lleva su aspecto');
   const back = comeBack(room, member);
-  assert.equal(back.start.seats.a0.look, '16501102526000');
+  assert.equal(back.start.seats.a0.look, '1650110252600000');
   room.close();
 });
 

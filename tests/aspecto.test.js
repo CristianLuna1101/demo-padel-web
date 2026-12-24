@@ -24,13 +24,14 @@ test('lo que llega mal se queda como el aspecto de siempre', () => {
   for (const bad of [undefined, null, 5, {}, '', 'zzzzzzzzzzzz', '<>/ -+.,;:_@', '<b>']) assert.equal(cleanLook(bad), usual, String(bad));
   assert.equal(cleanLook('4').slice(0, 1), '4');
   assert.equal(cleanLook(`${usual}999`), usual);
-  for (const number of ['-1', '-0', '2t', 'zz', '%%', '']) assert.equal(cleanLook(usual.slice(0, -2) + number), usual, number);
+  for (const number of ['-1', '-0', '2t', 'zz', '%%']) assert.equal(cleanLook(usual.slice(0, 12) + number + usual.slice(14)), usual, number);
 });
 
 test('los aspectos guardados antes de que hubiera color de camiseta o dorsal siguen valiendo', () => {
   const old = unpackLook('24403221356');
-  assert.deepEqual(old, { skin: 2, hair: 4, hairColor: 4, beard: 0, hat: 3, hatColor: 2, shirt: 2, bottom: 1, bottomColor: 3, shoes: 5, racket: 6, shirtColor: 0, number: 0 });
+  assert.deepEqual(old, { skin: 2, hair: 4, hairColor: 4, beard: 0, hat: 3, hatColor: 2, shirt: 2, bottom: 1, bottomColor: 3, shoes: 5, racket: 6, shirtColor: 0, number: 0, glasses: 0, party: 0 });
   assert.deepEqual(unpackLook('244032213569'), { ...old, shirtColor: 9 });
+  assert.deepEqual(unpackLook('2440322135690b'), { ...old, shirtColor: 9, number: 11 });
 });
 
 test('el dorsal va del 0 al 99, o no se lleva', () => {

@@ -79,8 +79,18 @@ try {
   await visible(page, '#look-parts button');
   await page.fill('#look .player-name', 'Ana');
   await page.click('#look-random');
-  await page.click('#look [data-action="menu"]');
+  await page.click('#look [data-action="lookDone"]');
   await shows(page, 'name-summary', '^Ana$');
+
+  step('Retos: el premio se prueba, pero todavía no se puede llevar');
+  await page.click('[data-action="goals"]');
+  assert.equal(await page.locator('#goal-list button').count(), 12);
+  await page.click('#goal-list button');
+  await visible(page, '#look-parts .selected.locked');
+  assert.match(await page.textContent('.lock-note'), /Gana un partido/);
+  await page.click('#look [data-action="lookDone"]');
+  await visible(page, '#goal-list button');
+  await page.click('#goals [data-action="menu"]');
 
   step('Modo práctica');
   await page.click('[data-action="drills"]');

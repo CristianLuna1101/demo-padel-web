@@ -48,8 +48,12 @@ export class Replay {
     const { position, quaternion } = this.camera;
     this.back = { position: position.clone(), quaternion: quaternion.clone(), fov: this.getFov() };
     // En las repeticiones no se ve la retícula.
-    this.markers = [...clip.frames[0].poses.keys()].map((mesh) => mesh.aimMarker).filter((m) => m.visible);
+    const meshes = [...clip.frames[0].poses.keys()];
+    this.markers = meshes.map((mesh) => mesh.aimMarker).filter((m) => m.visible);
     for (const m of this.markers) m.visible = false;
+    // Hasta que acabe el punto, nadie lo celebra.
+    this.moods = meshes.map((mesh) => [mesh, mesh.mood, mesh.moodLeft]);
+    for (const mesh of meshes) mesh.react(null, 0);
     const hits = clip.events.filter((e) => e.kind === 'hit' && e.t <= clip.end);
     this.last = hits.at(-1) ?? null;
     const first = clip.frames[0].t;
@@ -92,6 +96,7 @@ export class Replay {
     this.camera.quaternion.copy(this.back.quaternion);
     this.setFov(this.back.fov);
     for (const m of this.markers) m.visible = true;
+    for (const [mesh, mood, left] of this.moods) mesh.react(mood, left, true);
     const { onEnd } = this;
     this.onEnd = null;
     onEnd?.();
@@ -117,8 +122,9 @@ export class Replay {
     this.#aim(now, dt);
   }
 
-  #again({ kind, pos, speed, shot }) {
-    if (kind === 'hit') {
+  #again({ kind, pos, speed, shot, mesh, mood, seconds }) {
+    if (kind === 'mood') mesh.react(mood, seconds);
+    else if (kind === 'hit') {
       this.impacts.hit(pos, speed, shot);
       this.ballMesh.kickTrail(speed);
     } else this.impacts.at(kind, pos, speed);

@@ -110,6 +110,27 @@
     .panel .modes button { display: flex; align-items: center; gap: 11px; min-width: 200px; padding: 11px 14px; text-align: left; }
     .modes svg { flex: none; color: #6ea0ff; }
     .modes small.live { color: #4ade80; opacity: 1; }
+    .panel .goal-btn { position: relative; display: flex; align-items: center; gap: 11px; width: 100%; margin: 8px 0 0; padding: 8px 14px; }
+    .goal-btn svg { flex: none; margin: 0 2px; color: #ffd166; }
+    .menu-panel .goal-btn small { margin: 0; white-space: nowrap; }
+    .goal-track { flex: 1; height: 5px; border-radius: 3px; overflow: hidden; background: rgba(255, 255, 255, 0.14); }
+    .goal-track i { display: block; height: 100%; border-radius: 3px; background: #ffd166; }
+    .goal-btn.news::after { content: ''; position: absolute; top: -4px; right: -4px; width: 12px; height: 12px; border-radius: 50%; background: #ffd166; box-shadow: 0 0 0 3px #0d1117; }
+    .goals { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin: 12px 0; }
+    .panel .goal { display: grid; grid-template-columns: 1fr auto; gap: 1px 8px; min-width: 0; margin: 0; padding: 8px 12px; font-size: 14px; text-align: left; }
+    .goal i { font-size: 12px; font-style: normal; font-variant-numeric: tabular-nums; opacity: 0.75; }
+    .goal small { grid-column: 1 / -1; font-size: 12px; font-weight: 400; opacity: 0.75; }
+    .goal .prize { color: #ffd166; opacity: 0.9; }
+    .panel .goal.done { background: rgba(255, 209, 102, 0.13); border-color: rgba(255, 209, 102, 0.6); }
+    .goal.done i { color: #ffd166; font-size: 15px; font-weight: 700; line-height: 1; opacity: 1; }
+    /* Aviso de reto conseguido: se ve también durante la repetición. */
+    #goal-toast { position: absolute; top: calc(env(safe-area-inset-top) + 70px); left: 50%; z-index: 6; display: grid; grid-template-columns: auto auto; align-items: center; gap: 0 11px; padding: 8px 18px 8px 13px; transform: translateX(-50%); font-size: 15px; line-height: 1.35; white-space: nowrap; background: rgba(13, 17, 23, 0.88); border: 1px solid rgba(255, 209, 102, 0.65); border-radius: 12px; animation: toast 0.35s ease-out; }
+    #goal-toast[hidden] { display: none; }
+    #goal-toast svg { grid-row: span 2; }
+    #goal-toast svg, #goal-toast b { color: #ffd166; }
+    #goal-toast span { grid-column: 2; font-size: 13px; }
+    @keyframes toast { from { opacity: 0; transform: translate(-50%, -14px); } }
+    .panel #over-prize { max-width: 330px; min-height: 0; margin: 4px auto 0; line-height: 1.3; text-wrap: balance; }
     .setup-go { align-items: center; margin-top: 20px; }
     .panel .setup-go button.primary { margin: 0; }
     /* Pantallas con jugadores en 3D al lado del panel (src/scene/Showcase.js); en vertical, encima. */
@@ -123,6 +144,10 @@
     .panel .chips button { padding: 7px 11px; font-size: 14px; }
     .panel .swatches button { width: 32px; height: 32px; padding: 0; background: var(--color); border: 2px solid rgba(255, 255, 255, 0.25); border-radius: 50%; }
     .panel .swatches button.selected { background: var(--color); border-color: #fff; box-shadow: 0 0 0 2px #2563eb; }
+    /* Con candado: se gana con un reto. */
+    .panel .locked { position: relative; }
+    .locked::after { content: ''; position: absolute; right: -4px; bottom: -4px; width: 16px; height: 16px; border-radius: 50%; background: #0d1117 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffd166' stroke-width='3'%3E%3Crect x='6' y='11' width='12' height='8' rx='1' fill='%23ffd166'/%3E%3Cpath d='M8.5 11V8.5a3.5 3.5 0 0 1 7 0V11'/%3E%3C/svg%3E") center / 13px no-repeat; }
+    .panel .lock-note { min-height: 2.6em; margin: 10px auto 0; max-width: 34ch; font-size: 13px; line-height: 1.3; color: #ffd166; }
     .off { opacity: 0.35; }
     /* Repetición de un punto: a pantalla completa, y se salta tocando donde sea. */
     #replay { background: none; cursor: pointer; }
@@ -164,7 +189,7 @@
     /* Aviso de carga (src/start.js): fuera del panel, para que al desaparecer no se muevan los botones. */
     #boot, #offline-note { position: absolute; top: 100%; left: 0; right: 0; margin-top: 8px; font-size: 13px; color: #c9d1d9; }
     #offline-note { color: #4ade80; }
-    #boot[hidden], #offline-note[hidden], #boot-retry, .boot-failed .menu-go, .boot-failed .modes, .boot-failed .menu-panel .hint, .boot-failed .boot-spin { display: none; }
+    #boot[hidden], #offline-note[hidden], #boot-retry, .boot-failed .menu-go, .boot-failed .modes, .boot-failed .goal-btn, .boot-failed .menu-panel .hint, .boot-failed .boot-spin { display: none; }
     #boot.can-retry #boot-retry, .boot-failed #boot-retry { display: inline-block; }
     .panel #boot-retry { margin: 8px auto 0; }
     #boot.can-retry #boot-retry { margin: 0 0 0 10px; padding: 4px 12px; }
@@ -325,6 +350,7 @@
       .side > .panel { width: 100%; max-width: none; max-height: 64vh; margin: auto 0 0; padding: 14px 16px calc(env(safe-area-inset-bottom) + 14px); overflow-y: auto; border-radius: 16px 16px 0 0; }
       .side .tabs + div { min-height: 170px; }
       .side .chips button { padding: 7px 8px; font-size: 13px; }
+      .goals { grid-template-columns: 1fr 1fr; }
     }
     @media (max-height: 680px) and (orientation: portrait) {
       .side > .panel { max-height: 72vh; }
@@ -339,9 +365,18 @@
       .room button { padding: 7px 10px; font-size: 14px; }
       .rival p { font-size: 13px; line-height: 1.35; }
       .tie div { height: 17px; line-height: 17px; }
+      .goals-panel { padding: 10px 16px; }
+      .goals { gap: 5px; margin: 8px 0; }
+      .panel .goal { padding: 5px 9px; font-size: 13px; }
+      .side > .panel { max-height: 75vh; }
+      .side .chips button { padding: 5px 8px; }
     }
     @media (max-height: 600px) and (orientation: portrait), (max-height: 380px) {
-      #look h1, #bracket h1 { display: none; }
+      #look h1, #bracket h1, .goal .prize { display: none; }
+      .panel .lock-note { margin-top: 5px; }
+    }
+    @media (max-height: 600px) and (orientation: portrait), (max-height: 500px) {
+      .goals-panel p { display: none; }
     }
     @media (max-height: 340px) {
       .rival h2 { display: none; }
@@ -393,8 +428,14 @@
       .drills { grid-template-columns: repeat(4, 1fr); gap: 6px; }
       .panel .drills button { padding: 6px 10px; }
       #practice p { font-size: 11px; }
+      .goals { margin: 8px 0; }
+      .panel .goal { padding: 5px 11px; }
+      .panel .goal-btn { margin-top: 6px; }
     }
     @media (max-height: 500px) and (max-width: 640px) {
+      .screen > .goals-panel { padding: 8px 12px; }
+      .goals { gap: 5px; margin: 6px 0; }
+      .panel .goal { padding: 5px 9px; font-size: 13px; }
       #look .panel { column-gap: 10px; width: 343px; padding: 10px 14px; }
       #look .tabs button { padding: 4px 7px; font-size: 12.5px; }
       .panel .chips, .panel .swatches { gap: 4px; }
@@ -436,14 +477,14 @@
       .team h2 { margin: 0 0 2px; }
       .team li { padding: 1px 0; }
       .room-go { margin-top: 5px; }
-      #over-detail { display: none; }
+      #over-detail, #over-prize span { display: none; }
       #over-sets { font-size: 20px; word-spacing: 4px; white-space: nowrap; }
       .over-panel .stack { margin-top: 6px; gap: 5px; }
       .over-panel .stack button { padding: 6px 12px; }
       #over-chat { margin-top: 8px; }
     }
   </style>
-  <link rel="preload" href="assets/modelos/jugador.glb?v=4" as="fetch" type="model/gltf-binary" crossorigin>
+  <link rel="preload" href="assets/modelos/jugador.glb?v=5" as="fetch" type="model/gltf-binary" crossorigin>
   <script type="importmap">
     {
       "imports": {
@@ -500,6 +541,7 @@
   <link rel="modulepreload" href="src/config/shirts.js">
   <link rel="modulepreload" href="src/config/phrases.js">
   <link rel="modulepreload" href="src/ui/LookScreen.js">
+  <link rel="modulepreload" href="src/config/challenges.js">
   <link rel="modulepreload" href="src/ui/TournamentScreens.js">
   <link rel="modulepreload" href="src/game/Tournament.js">
   <link rel="modulepreload" href="src/ui/PlayerTags.js">
@@ -510,6 +552,8 @@
   <link rel="modulepreload" href="src/scene/Replays.js">
   <link rel="modulepreload" href="src/game/PointTape.js">
   <link rel="modulepreload" href="src/scene/Replay.js">
+  <link rel="modulepreload" href="src/game/Challenges.js">
+  <link rel="modulepreload" href="src/ui/ChallengeScreen.js">
   <link rel="modulepreload" href="src/scene/Showcase.js">
   <link rel="modulepreload" href="src/scene/Trophy.js">
   <link rel="modulepreload" href="src/input/TouchControls.js">
@@ -573,6 +617,7 @@
           <button data-action="drills"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".6"/></svg><span><b>Práctica</b><small>Repite cada golpe</small></span></button>
           <button data-action="look"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c.6-4.2 3.6-6.5 7.5-6.5s6.9 2.3 7.5 6.5"/></svg><span><b>Tu jugador</b><small id="name-summary">Pelo, ropa y pala</small></span></button>
         </div>
+        <button class="goal-btn" id="goal-btn" data-action="goals"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g id="medal"><circle cx="12" cy="15" r="5.5"/><path d="M9 10.3 5.5 3.5h4L12 8.6l2.5-5.1h4L15 10.3M12 12.8l.7 1.4 1.6.2-1.2 1.1.3 1.5-1.4-.7-1.4.7.3-1.5-1.2-1.1 1.6-.2z"/></g></svg><b>Retos</b><span class="goal-track"><i id="goal-bar"></i></span><small id="goal-summary">0 de 12</small></button>
         <div class="hint keys">Enter: jugar · 1/2/3: dificultad</div>
         <div id="boot" role="status">
           <span class="boot-spin"></span><span id="boot-text">Cargando el juego…</span>
@@ -634,7 +679,7 @@
         <label class="name-field">Tu nombre <input class="player-name" placeholder="Jugador" autocomplete="nickname" spellcheck="false"></label>
         <div class="row tabs" id="look-tabs"></div>
         <div id="look-parts"></div>
-        <div class="row look-go"><button type="button" id="look-random">Al azar</button><button class="selected" data-action="menu">Listo</button></div>
+        <div class="row look-go"><button type="button" id="look-random">Al azar</button><button class="selected" data-action="lookDone">Listo</button></div>
       </div>
     </div>
     <div class="screen" id="cups" hidden>
@@ -643,6 +688,14 @@
         <p>Cuartos, semifinal y final a partidos cortos. Si pierdes, quedas fuera.</p>
         <div class="row" data-option="doubles"><button data-value="false">Individual</button><button data-value="true">Dobles</button></div>
         <div class="cups" id="cup-list"></div>
+        <button data-action="menu">Volver al menú</button>
+      </div>
+    </div>
+    <div class="screen" id="goals" hidden>
+      <div class="panel goals-panel">
+        <h1>Retos</h1>
+        <p>Cada reto te da algo para tu jugador. Toca uno para ver el premio.</p>
+        <div class="goals" id="goal-list"></div>
         <button data-action="menu">Volver al menú</button>
       </div>
     </div>
@@ -771,6 +824,7 @@
         </div>
       </div>
     </div>
+    <div id="goal-toast" role="status" hidden><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#medal"/></svg><b></b><span></span></div>
     <div class="screen" id="replay" hidden>
       <div class="replay-tag" id="replay-title"></div>
       <div class="replay-skip"><span class="desk">Haz clic o pulsa una tecla para seguir</span><span class="touch-only">Toca para seguir</span></div>
@@ -782,6 +836,7 @@
           <h1 id="over-title"></h1>
           <div id="over-sets"></div>
           <p id="over-detail"></p>
+          <p class="status" id="over-prize" hidden></p>
           <p class="status" id="over-status"></p>
         </div>
         <div id="over-stats" hidden><table></table><p></p></div>

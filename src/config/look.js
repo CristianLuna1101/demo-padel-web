@@ -1,13 +1,15 @@
 // Aspecto de un jugador: cara, pelo, ropa y pala. No depende de los gráficos: lo usan el menú, los rivales de la IA y
 // el servidor. De cada parte se guarda el número de la opción elegida, y todo el aspecto cabe en un texto con una cifra
 // (o una letra, a partir de la décima) por parte; el dorsal ocupa dos. Para que valgan los aspectos ya guardados, las
-// opciones y las partes nuevas van al final de su lista; `shown` dice en qué orden se enseñan.
+// opciones y las partes nuevas van al final de su lista; `shown` dice en qué orden se enseñan. Lo que se gana con los
+// retos (ver challenges.js) va detrás de lo que es de todos: `free` dice cuántas opciones lo son.
 const CLOTHES = [
   ['Negro', 0x15181d], ['Blanco', 0xf4f4f4], ['Azul marino', 0x1e3a6e], ['Celeste', 0x38a3e0],
   ['Verde', 0x2f9e5b], ['Amarillo', 0xf2c21a], ['Naranja', 0xf07c1f], ['Rosa', 0xe85a9b],
   ['Rojo', 0xe63946], ['Azul', 0x2563eb], ['Morado', 0x7c3fb8], ['Gris', 0x8a9099],
 ];
 const RAINBOW = [0, 11, 1, 5, 6, 8, 7, 10, 2, 9, 3, 4];
+const METALS = [['Bronce', 0xc9824a], ['Plata', 0xc4ccd6], ['Oro', 0xf5c02f], ['Diamante', 0x5fd4f5]];
 const clothes = (label) => ({ label, colors: CLOTHES, shown: RAINBOW });
 
 export const LOOK = {
@@ -21,14 +23,16 @@ export const LOOK = {
   bottom: { label: 'Pantalón o falda', options: ['Pantalón', 'Falda', 'Mallas'] },
   bottomColor: clothes('Color'),
   shoes: clothes('Zapatillas'),
-  racket: clothes('Pala'),
+  racket: { label: 'Pala', colors: [...CLOTHES, ...METALS], shown: [...RAINBOW, 12, 13, 14, 15], free: CLOTHES.length },
   // El primero no es un color: la camiseta va del color del equipo (ver shirts.js).
   shirtColor: { label: 'Color', colors: [['El de tu equipo', null], ...CLOTHES], shown: [0, ...RAINBOW.map((n) => n + 1)] },
   // Dorsal: 0 es sin número, y del 1 al 100, los números del 0 al 99. Ocupa dos cifras.
   number: { label: 'Número en la espalda', count: 101, width: 2 },
+  glasses: { label: 'Gafas', options: ['Sin gafas', 'De sol', 'Deportivas', 'Redondas', 'De estrella'], free: 1 },
+  party: { label: 'Lo celebras con', options: ['Saltos', 'Un giro', 'El avión', 'Un baile', 'Una reverencia'], free: 1 },
 };
 export const LOOK_PARTS = Object.keys(LOOK);
-export const DEFAULT_LOOK = Object.freeze({ skin: 2, hair: 2, hairColor: 1, beard: 0, hat: 1, hatColor: 0, shirt: 0, bottom: 0, bottomColor: 0, shoes: 1, racket: 1, shirtColor: 0, number: 0 });
+export const DEFAULT_LOOK = Object.freeze({ skin: 2, hair: 2, hairColor: 1, beard: 0, hat: 1, hatColor: 0, shirt: 0, bottom: 0, bottomColor: 0, shoes: 1, racket: 1, shirtColor: 0, number: 0, glasses: 0, party: 0 });
 
 const countOf = (part) => LOOK[part].count ?? (LOOK[part].colors ?? LOOK[part].options).length;
 export const lookColor = (look, part) => LOOK[part].colors[look[part]][1];
@@ -54,9 +58,9 @@ export function unpackLook(text) {
 
 export const cleanLook = (text) => packLook(unpackLook(text));
 
-// Aspecto al azar, creíble: pocos pelos de colores y barba solo a veces.
+// Aspecto al azar, creíble: pocos pelos de colores, barba solo a veces y nada que haya que ganarse.
 export function randomLook(random = Math.random) {
-  const pick = (part, limit = countOf(part)) => Math.floor(random() * limit);
+  const pick = (part, limit = LOOK[part].free ?? countOf(part)) => Math.floor(random() * limit);
   const look = {};
   for (const part of LOOK_PARTS) look[part] = pick(part);
   if (random() < 0.85) look.hairColor = pick('hairColor', 6);

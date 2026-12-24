@@ -6,14 +6,14 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DEFAULT_LOOK, packLook } from '../config/look.js';
 import { BasicPlayerMesh } from './BasicPlayerMesh.js';
 import { createAimMarker, placeAimMarker } from './AimMarker.js';
-import { bodyPieces, racketPieces } from './outfit.js';
+import { bodyPieces, isMetal, racketPieces } from './outfit.js';
 import { ShirtBack } from './ShirtBack.js';
 
 // Jugador 3D (assets/modelos/jugador.glb, generado con tools/modelos y comprimido con meshoptimizer)
 // animado con AnimationMixer: piernas (parado/carrera) y tronco (parado/carrera/golpe/gesto) se mezclan por separado.
 // El modelo trae el cuerpo en piezas (peinados, gorras, faldas...). Al vestir a un jugador se juntan las de su
 // aspecto en una sola malla con sus colores, y así dibujarlo cuesta lo mismo lleve lo que lleve.
-const MODEL_URL = new URL('../../assets/modelos/jugador.glb?v=4', import.meta.url).href;
+const MODEL_URL = new URL('../../assets/modelos/jugador.glb?v=5', import.meta.url).href;
 
 const MAX_YAW = 0.6;
 const STRIDE = 2.4;
@@ -21,9 +21,14 @@ const RUN_SPEED_REF = 5;
 const JUMP_HEIGHT = 0.28;
 const DROP_SCALE = 0.55;
 const TURN_RATE = 14;
-// Gestos: repeticiones por segundo y saltito al celebrar.
-const MOOD_RATE = { celebra: 1.6, puno: 1.9, lamenta: 0.4 };
-const MOOD_JUMP = 0.16;
+// Gestos: repeticiones por segundo, y lo que se salta con algunos (altura en metros y saltos por repetición).
+const MOOD_RATE = { celebra: 1.6, puno: 1.9, lamenta: 0.4, giro: 1.3, avion: 0.67, baile: 0.95, reverencia: 0.66 };
+const HOPS = { celebra: [0.16, 1], giro: [0.34, 1], baile: [0.06, 2] };
+// Las palas de metal reflejan más el pabellón; el color baja un poco para que con los focos no queden blancas.
+const METAL = { vertexColors: true, color: 0xcbcbcb, roughness: 0.3, metalness: 1, envMapIntensity: 2 };
+// Con qué gesto celebra cada uno, en el orden de `party` en config/look.js.
+const PARTIES = ['celebra', 'giro', 'avion', 'baile', 'reverencia'];
+const SWAY = 0.6;
 const TAU = Math.PI * 2;
 
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -68,7 +73,12 @@ function prepare(gltf) {
     first.material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: kind === 'body' ? 0.7 : 0.5 });
     for (const m of rest) m.removeFromParent();
   }
-  return { scene: gltf.scene, animations: gltf.animations, pieces };
+  const [paddle] = meshes.paddle;
+  const materials = { plain: paddle.material, metal: new THREE.MeshStandardMaterial(METAL) };
+  // El giro mueve los brazos como los saltos; la vuelta la da el cuerpo entero.
+  const spin = gltf.animations.find((a) => a.name === 'gesto_celebra').clone();
+  spin.name = 'gesto_giro';
+  return { scene: gltf.scene, animations: [...gltf.animations, spin], pieces, materials };
 }
 
 export class PlayerMesh {
@@ -119,6 +129,7 @@ export class PlayerMesh {
     this.lastShot = null;
     this.mood = null;
     this.moodLeft = 0;
+    this.spinning = false;
     this.moodWeight = Object.fromEntries(Object.keys(MOOD_RATE).map((n) => [n, 0]));
 
     this.aimMarker = createAimMarker(scene, color, showAimMarker);
@@ -135,9 +146,11 @@ export class PlayerMesh {
   dress(look, shirt = this.shirt) {
     const body = bodyPieces(look, shirt);
     this.back.print(look, shirt, body.franja);
-    const wanted = `${packLook({ ...look, number: 0 })}-${shirt}`;
+    this.party = PARTIES[look.party];
+    const wanted = `${packLook({ ...look, number: 0, party: 0 })}-${shirt}`;
     if (this.dressed === wanted) return;
     this.shirt = shirt;
+    this.meshes.paddle.material = template.materials[isMetal(look) ? 'metal' : 'plain'];
     for (const [name, pieces] of [['body', body], ['paddle', racketPieces(look)]]) {
       if (this.dressed) this.meshes[name].geometry.dispose();
       this.meshes[name].geometry = assemble(pieces);
@@ -146,9 +159,15 @@ export class PlayerMesh {
   }
 
   // Gesto al acabar un punto ('celebra', 'puno' o 'lamenta') durante unos segundos, o hasta que vuelva a golpear.
-  react(mood, seconds) {
-    this.mood = mood;
+  // Cada uno celebra a su manera (ver `party` en config/look.js), salvo con plain.
+  react(mood, seconds, plain = false) {
+    this.mood = mood === 'celebra' && !plain ? this.party : mood;
     this.moodLeft = seconds;
+    if (!mood) {
+      // Sin gesto, de golpe: se quita al cambiar de cámara.
+      this.spinning = false;
+      for (const n in this.moodWeight) this.moodWeight[n] = 0;
+    } else if (this.moodWeight[this.mood] < 0.05) this.actions[`gesto_${this.mood}`].time = 0;
   }
 
   // now: el reloj en ms. En las repeticiones va más despacio que el de verdad.
@@ -176,8 +195,8 @@ export class PlayerMesh {
     this.root.rotation.y = facing + this.turn + Math.max(-MAX_YAW, Math.min(MAX_YAW, yaw * 0.5)) * (1 - this.turn / Math.PI);
     const jumping = swinging && (shotType === 'remate' || shotType === 'kill');
     const moodTotal = this.#updateMood(dt, swinging || charge > 0);
-    const hop = Math.abs(Math.sin(this.actions.gesto_celebra.time * Math.PI)) * MOOD_JUMP * this.moodWeight.celebra;
-    this.body.position.y = jumping ? Math.sin(Math.PI * swingProgress) * JUMP_HEIGHT : hop;
+    this.body.position.y = jumping ? Math.sin(Math.PI * swingProgress) * JUMP_HEIGHT : this.#hop();
+    this.body.rotation.y = this.#spin();
 
     // Golpe: durante el swing el clip va fijado al progreso; al cargar se queda en su primera pose.
     const name = shotClip(shotType, shotSide);
@@ -214,6 +233,25 @@ export class PlayerMesh {
     this.actions.parado_abajo.setEffectiveWeight(1 - amp);
     this.actions.carrera_abajo.setEffectiveWeight(amp);
     this.mixer.update(0);
+  }
+
+  #hop() {
+    let up = 0;
+    for (const [n, [height, times]] of Object.entries(HOPS)) {
+      const { time } = this.actions[`gesto_${n}`];
+      up += Math.abs(Math.sin(time * Math.PI * times)) * height * this.moodWeight[n];
+    }
+    return up;
+  }
+
+  // Cuánto se gira el cuerpo con el gesto: una vuelta entera por salto, que se acaba aunque el gesto ya haya terminado, o
+  // el balanceo del avión.
+  #spin() {
+    const { gesto_giro: turn, gesto_avion: plane } = this.actions;
+    if (this.mood === 'giro' && this.moodLeft > 0) this.spinning = true;
+    else if (turn.time < this.turnTime) this.spinning = false;
+    this.turnTime = turn.time;
+    return (this.spinning ? easeInOut(turn.time) * TAU : 0) + Math.sin(plane.time * TAU) * SWAY * this.moodWeight.avion;
   }
 
   // Devuelve cuánto pesan los gestos en total (0-1).

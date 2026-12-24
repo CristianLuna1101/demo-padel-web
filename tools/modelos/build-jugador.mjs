@@ -308,6 +308,80 @@ add('visera', band(0.044, 0.074, 0.002), head);
 add('visera', brim(), head);
 add('cinta', band(0.05, 0.079, 0.002), head);
 
+// ---------- Gafas: montura y cristales por separado, para darles color ----------
+// Algo plano se curva para que siga la cara. from: lo que se separa de la piel; thick: grosor.
+function curved(g, from) {
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const out = from + p.getZ(i);
+    const x = -p.getX(i);
+    p.setXYZ(i, x, H + p.getY(i), -(SKULL.z + out) * Math.sqrt(1 - (x / (SKULL.x + out)) ** 2));
+  }
+  return smoothed(g);
+}
+const worn = (shape, from, thick, curveSegments = 2) => curved(new THREE.ExtrudeGeometry(shape, { depth: thick, bevelEnabled: false, curveSegments }), from);
+// Tira de lado a lado entre dos alturas, por columnas para que no corte la curva de la cara.
+function strip(low, high, from, thick) {
+  const g = new THREE.BoxGeometry(0.206, 1, thick, 24, 1, 1);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i), lerp(low(p.getX(i)), high(p.getX(i)), p.getY(i) + 0.5), p.getZ(i) + thick / 2);
+  return curved(g, from);
+}
+// Polígono con las esquinas redondeadas.
+function rounded(points, r) {
+  const shape = new THREE.Shape();
+  points.forEach(([x, y], i) => {
+    const toward = ([a, b]) => {
+      const k = Math.min(0.5, r / Math.hypot(a - x, b - y));
+      return [lerp(x, a, k), lerp(y, b, k)];
+    };
+    const from = toward(points.at(i - 1));
+    if (i) shape.lineTo(...from);
+    else shape.moveTo(...from);
+    shape.quadraticCurveTo(x, y, ...toward(points[(i + 1) % points.length]));
+  });
+  return shape;
+}
+const circle = (x, y, r) => new THREE.Shape().absarc(x, y, r, 0, Math.PI * 2);
+const star = (x, y, r) => rounded(Array.from({ length: 10 }, (_, i) => {
+  const [a, k] = [(i * Math.PI) / 5 + Math.PI / 2, i % 2 ? r * 0.53 : r];
+  return [x + Math.cos(a) * k, y + Math.sin(a) * k];
+}), 0.004);
+// Montura alrededor de un cristal: el contorno de fuera con el hueco del de dentro.
+function rim(outer, inner) {
+  outer.holes.push(inner);
+  return outer;
+}
+const LENS = { FROM: 0.0145, THICK: 0.003 };
+const RIM = { FROM: 0.0135, THICK: 0.006 };
+const EYE_Y = 0.016;
+// Forma de cada cristal (s: lado; grow: cuánto se agranda para la montura) y lo que las une por encima de la nariz.
+const FRAMES = {
+  sol: { grow: 0.0055, bridge: 0.007, shape: (s, g) => rounded([[0.013 - g, 0.036 + g], [0.077 + g, 0.04 + g], [0.068 + g * 0.8, -0.006 - g], [0.021 - g * 0.8, -0.006 - g]].map(([x, y]) => [x * s, y]), 0.013) },
+  redondas: { grow: 0.0036, bridge: 0.004, round: 9, shape: (s, g) => circle(s * 0.042, EYE_Y, 0.0265 + g) },
+  estrella: { grow: 0.0065, bridge: 0.007, shape: (s, g) => star(s * 0.0455, EYE_Y - 0.001, 0.036 + g) },
+};
+const temple = (s) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[0.1, 0.028, -0.0745], [0.1205, 0.027, -0.035], [0.1245, 0.022, 0.012], [0.121, -0.004, 0.03]].map(([x, y, z]) => new THREE.Vector3(x * s, H + y, z))), 5, 0.0034, 4);
+for (const [name, { grow, bridge, round, shape }] of Object.entries(FRAMES)) {
+  for (const s of [-1, 1]) {
+    add(`gafas_${name}_cristal`, worn(shape(s, 0), LENS.FROM, LENS.THICK, round), head);
+    add(`gafas_${name}`, worn(rim(shape(s, grow), shape(s, 0)), RIM.FROM, RIM.THICK, round), head);
+    add(`gafas_${name}`, temple(s), head);
+    // Del cristal a la patilla.
+    add(`gafas_${name}`, worn(rounded([[0.066, 0.033], [0.102, 0.0315], [0.102, 0.0235], [0.066, 0.022]].map(([x, y]) => [x * s, y]), 0.002), RIM.FROM, 0.004), head);
+  }
+  add(`gafas_${name}`, worn(rounded([[-0.02, 0.026 + bridge / 2], [0.02, 0.026 + bridge / 2], [0.02, 0.026 - bridge / 2], [-0.02, 0.026 - bridge / 2]], 0.001), RIM.FROM, 0.005), head);
+}
+// Las deportivas son un solo cristal de lado a lado, con la barra de la montura por arriba.
+{
+  const nose = (x) => smooth(0.03, 0.008, Math.abs(x)) * 0.02;
+  const low = (x) => lerp(-0.014, 0.014, smooth(0.06, 0.103, Math.abs(x))) + nose(x);
+  const high = (x) => 0.041 - 0.006 * smooth(0.05, 0.103, Math.abs(x));
+  add('gafas_deporte_cristal', strip(low, high, LENS.FROM, LENS.THICK), head);
+  add('gafas_deporte', strip((x) => high(x) - 0.001, (x) => high(x) + 0.0085, RIM.FROM, RIM.THICK), head);
+  for (const s of [-1, 1]) add('gafas_deporte', temple(s), head);
+}
+
 // ---------- Brazos: el codo dobla con mezcla suave de pesos ----------
 for (const [side, x] of [['L', -0.22], ['R', 0.22]]) {
   const sh = `shoulder${side}`, el = `elbow${side}`, ha = `hand${side}`;
@@ -441,6 +515,25 @@ const POSE = {
     { z: 0.14, y: 0, x: 0.08, elbow: 0.15, twist: -0.08, lx: 0.08, lz: -0.12, le: 0.15, lean: 0.24, nod: 0.55 },
     { z: 0.14, y: 0, x: 0.05, elbow: 0.12, twist: 0.08, lx: 0.05, lz: -0.12, le: 0.12, lean: 0.2, nod: 0.5 },
   ],
+  // Celebraciones que se ganan con los retos: planear como un avión, bailar y saludar al público.
+  avion: [
+    { z: 1.5, y: 0, x: 0.1, elbow: 0.08, twist: 0.12, lx: 0.1, lz: -1.5, le: 0.08, lean: 0.3, nod: -0.25, roll: 0.34 },
+    { z: 1.5, y: 0, x: 0.1, elbow: 0.08, twist: -0.12, lx: 0.1, lz: -1.5, le: 0.08, lean: 0.3, nod: -0.25, roll: -0.34 },
+    { z: 1.5, y: 0, x: 0.1, elbow: 0.08, twist: 0.12, lx: 0.1, lz: -1.5, le: 0.08, lean: 0.3, nod: -0.25, roll: 0.34 },
+  ],
+  baile: [
+    { z: 2.5, y: 0, x: 0.3, elbow: 0.25, twist: 0.3, lx: 0.5, lz: -0.75, le: 1.9, lean: -0.04, nod: 0, roll: 0.16 },
+    { z: 1.5, y: 0, x: 0.8, elbow: 1.5, twist: 0, lx: 0.8, lz: -1.5, le: 1.5, lean: 0.06, nod: 0.1, roll: 0 },
+    { z: 0.75, y: 0, x: 0.5, elbow: 1.9, twist: -0.3, lx: 0.3, lz: -2.5, le: 0.25, lean: -0.04, nod: 0, roll: -0.16 },
+    { z: 1.5, y: 0, x: 0.8, elbow: 1.5, twist: 0, lx: 0.8, lz: -1.5, le: 1.5, lean: 0.06, nod: 0.1, roll: 0 },
+    { z: 2.5, y: 0, x: 0.3, elbow: 0.25, twist: 0.3, lx: 0.5, lz: -0.75, le: 1.9, lean: -0.04, nod: 0, roll: 0.16 },
+  ],
+  reverencia: [
+    { z: 0.9, y: 0, x: 0.2, elbow: 0.2, twist: 0, lx: 0.2, lz: -0.4, le: 0.4, lean: -0.05, nod: -0.1, roll: 0 },
+    { z: 1.25, y: 0, x: 0.1, elbow: 0.15, twist: 0.1, lx: 0.85, lz: 0.35, le: 1.5, lean: 0.85, nod: 0.3, roll: 0 },
+    { z: 1.25, y: 0, x: 0.1, elbow: 0.15, twist: 0.1, lx: 0.85, lz: 0.35, le: 1.5, lean: 0.9, nod: 0.35, roll: 0 },
+    { z: 0.9, y: 0, x: 0.2, elbow: 0.2, twist: 0, lx: 0.2, lz: -0.4, le: 0.4, lean: -0.05, nod: -0.1, roll: 0 },
+  ],
 };
 function samplePoses(keys, t) {
   const f = t * (keys.length - 1);
@@ -460,7 +553,7 @@ function upperFrame(p, runS = 0, run = 0) {
     elbowR: quat(p.elbow, 0, 0),
     shoulderL: quat(p.lx - runS * 0.6 * run, 0, p.lz),
     elbowL: quat(p.le + 0.5 * run, 0, 0),
-    torso: quat(-0.12 * run - p.lean, p.twist, 0),
+    torso: quat(-0.12 * run - p.lean, p.twist, p.roll ?? 0),
     head: quat(-(p.nod ?? 0), -p.twist * 0.8, 0),
   };
 }
@@ -490,7 +583,7 @@ const clips = [
   clip('parado_abajo', 1, () => lowerFrame(0, 0), () => PELVIS_Y),
   clip('carrera_abajo', 16, (t) => lowerFrame(Math.sin(t * TAU), 1), (t) => PELVIS_Y + Math.abs(Math.sin(t * TAU)) * 0.04),
   ...['forehand', 'backhand', 'bandeja', 'smash'].map((k) => clip(`golpe_${k}`, 24, (t) => upperFrame(samplePoses(POSE[k], t)))),
-  ...['celebra', 'puno', 'lamenta'].map((k) => clip(`gesto_${k}`, 12, (t) => upperFrame(samplePoses(POSE[k], t)))),
+  ...['celebra', 'puno', 'lamenta', 'avion', 'baile', 'reverencia'].map((k) => clip(`gesto_${k}`, 12, (t) => upperFrame(samplePoses(POSE[k], t)))),
 ];
 
 // ---------- Exportar y comprimir ----------

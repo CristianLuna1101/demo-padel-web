@@ -1,4 +1,4 @@
-import { lookColor } from '../config/look.js';
+import { LOOK, lookColor } from '../config/look.js';
 
 // Qué piezas del modelo (tools/modelos/build-jugador.mjs) lleva cada aspecto y de qué color.
 const WHITE = 0xf4f4f4;
@@ -8,6 +8,8 @@ const HAIR_UNDER_CAP = [null, 'rapado', 'corto', 'rizado', 'melena', 'corto', 'c
 const HAIR_EXTRA = [null, null, null, null, 'melena', 'coleta', 'mono'];
 const HATS = [null, 'gorra', 'visera', 'cinta', 'gorra_atras'];
 const BOTTOMS = ['pantalon', 'falda', 'mallas'];
+// Gafas: pieza, y color de la montura y de los cristales.
+const GLASSES = [null, ['gafas_sol', DARK, 0x2f3a47], ['gafas_deporte', WHITE, 0xf07c1f], ['gafas_redondas', 0xd6a94f, 0x3d5c49], ['gafas_estrella', 0xe85a9b, 0x6a2358]];
 const [CAP, CAP_BACK] = [1, 4];
 const [TWO_TONE, STRIPE, SLEEVELESS] = [1, 2, 3];
 
@@ -37,11 +39,23 @@ export function bodyPieces(look, shirt) {
   if (look.shirt === SLEEVELESS) pieces.hombro = skin;
   else pieces.manga = look.shirt === TWO_TONE ? trim : shirt;
   if (look.shirt === STRIPE) pieces.franja = trim;
+  if (GLASSES[look.glasses]) {
+    const [name, frame, lens] = GLASSES[look.glasses];
+    pieces[name] = frame;
+    pieces[`${name}_cristal`] = lens;
+    // Los cristales no son transparentes, así que detrás no hace falta nada.
+    delete pieces.ojos;
+  }
   return pieces;
 }
 
+// Las palas de los torneos son de metal: brillan (ver PlayerMesh.js), con la cara más oscura que el marco.
+export const isMetal = (look) => look.racket >= LOOK.racket.free;
+const darker = (color, k) => [16, 8, 0].reduce((out, shift) => out | (Math.round(((color >> shift) & 255) * k) << shift), 0);
+
 export function racketPieces(look) {
   const face = lookColor(look, 'racket');
+  if (isMetal(look)) return { pala_marco: face, pala_cara: darker(face, 0.72), pala_puno: DARK, pala_agujeros: DARK };
   const dark = face === DARK;
   return { pala_marco: dark ? 0xe9e9e9 : 0x151515, pala_cara: dark ? 0x23272e : face, pala_puno: WHITE, pala_agujeros: dark ? 0xe9e9e9 : 0x151515 };
 }

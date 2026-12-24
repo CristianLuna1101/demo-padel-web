@@ -53,6 +53,12 @@ export class Replays {
     this.tape.pose(mesh, ...how);
   }
 
+  // Celebra o lamenta un punto, y lo apunta para que en la repetición haga lo mismo.
+  react(mesh, mood, seconds) {
+    mesh.react(mood, seconds);
+    this.tape.mood(mesh, mood, seconds);
+  }
+
   // Cada fotograma de partido. state y point: estado y último punto (ver MatchManager.js). Poco después de acabar un
   // punto que merece repetirse ya, lo devuelve.
   track(dt, ball, state, point) {

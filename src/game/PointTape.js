@@ -17,7 +17,7 @@ export class PointTape {
     this.endAt = null;
     this.frames = [];
     this.events = [];
-    // Golpes y choques de este fotograma, que todavía no se ha grabado.
+    // Golpes, choques y gestos de este fotograma, que todavía no se ha grabado.
     this.news = [];
     this.poses = new Map();
   }
@@ -30,6 +30,11 @@ export class PointTape {
   // Golpe ('hit') o choque de la bola ('floor', 'glass', 'fence', 'net' o 'tape').
   event(kind, { x, y, z }, speed, shot) {
     this.news.push({ t: 0, kind, pos: { x, y, z }, speed, shot });
+  }
+
+  // Un jugador celebra o lamenta el punto.
+  mood(mesh, mood, seconds) {
+    this.news.push({ t: 0, kind: 'mood', mesh, mood, seconds });
   }
 
   frame(dt, { x, y, z }) {
