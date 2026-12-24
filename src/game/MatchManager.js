@@ -1,6 +1,6 @@
 import { COURT } from '../config/constants.js';
 import { resetContacts, isOutside } from '../physics/PhysicsEngine.js';
-import { MatchScore, DEUCE_RULES } from './Scoring.js';
+import { MatchScore, RoundScore, DEUCE_RULES } from './Scoring.js';
 import { MatchStats } from './MatchStats.js';
 import { planServe, serveBoxOf, serveTarget, inServeBox } from './Serve.js';
 
@@ -33,8 +33,9 @@ const speedOf = (v) => Math.hypot(v.x, v.y, v.z);
 export class MatchManager {
   // teams en cada llamada: { player: [jugador, compañero?], ai: [rival, rival?] }. El jugador es teams.player[0].
   // names: cómo se llama a cada equipo; si los de la IA tienen nombre propio, se dice quién saca.
-  constructor({ deuce, format, online = false, names = {} } = {}) {
-    this.score = new MatchScore({ deuce, format });
+  // points: en un americano, los puntos de la ronda.
+  constructor({ deuce, format, points, online = false, names = {} } = {}) {
+    this.score = points ? new RoundScore({ total: points }) : new MatchScore({ deuce, format });
     this.stats = new MatchStats();
     this.online = online;
     this.names = { ...(online ? ONLINE_NAMES : NAMES), ...names };
@@ -92,6 +93,7 @@ export class MatchManager {
     if (sc.isDecisive) return `${DEUCE_RULES[sc.deuce].label} · `;
     if (sc.isDeuce) return 'Iguales · ';
     if (sc.advantage) return `Ventaja ${this.names[sc.advantage]} · `;
+    if (sc.isLast) return 'Último punto · ';
     return '';
   }
 
@@ -303,7 +305,7 @@ export class MatchManager {
       point: `Punto ${this.names[winner]}`,
       game: `Juego ${this.names[winner]}`,
       set: `Set ${this.names[winner]}`,
-      match: this.online ? `Partido para ${this.names[winner]}` : winner === 'player' ? '¡Partido para ti!' : `Partido para ${this.names.ai === NAMES.ai ? 'la IA' : this.names.ai}`,
+      match: this.score instanceof RoundScore ? 'Fin de la ronda' : this.online ? `Partido para ${this.names[winner]}` : winner === 'player' ? '¡Partido para ti!' : `Partido para ${this.names.ai === NAMES.ai ? 'la IA' : this.names.ai}`,
     };
     let text = `${reason} · ${labels[res.type]}`;
     if (res.decisive) text += ` (${DEUCE_RULES[this.score.deuce].label})`;

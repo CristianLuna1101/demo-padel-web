@@ -41,8 +41,8 @@ function makeBot(seat, level, doubles) {
 }
 
 export class OnlineMatch {
-  // seats: { p0: 'human' | 'bot', a0: ..., p1?: ..., a1?: ... }
-  constructor({ deuce, format, seats = { p0: 'human', a0: 'human' }, level = 'medium' } = {}) {
+  // seats: { p0: 'human' | 'bot', a0: ..., p1?: ..., a1?: ... }. points: en un americano, los de la ronda.
+  constructor({ deuce, format, points, seats = { p0: 'human', a0: 'human' }, level = 'medium' } = {}) {
     this.ball = createBallState();
     this.level = level;
     this.seats = SEATS.filter((s) => seats[s]);
@@ -54,7 +54,7 @@ export class OnlineMatch {
       this.#resetSeat(seat);
     }
     this.#buildTeams();
-    this.match = new MatchManager({ deuce, format, online: true });
+    this.match = new MatchManager({ deuce, format, points, online: true });
     this.match.onNewPoint = () => this.coordinators.forEach((c) => c.newPoint());
     this.match.prepareServe(this.ball, this.teams);
     this.tick = 0;

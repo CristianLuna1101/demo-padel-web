@@ -39,6 +39,7 @@ import { Replays } from './scene/Replays.js';
 import { Challenges } from './game/Challenges.js';
 import { ChallengeScreen } from './ui/ChallengeScreen.js';
 import { LessonScreen } from './ui/LessonScreen.js';
+import { RoundTable } from './ui/RoundTable.js';
 import { Showcase } from './scene/Showcase.js';
 import { Trophy } from './scene/Trophy.js';
 import { REMATE_CHARGE, KILL } from './game/ShotPlanner.js';
@@ -1050,9 +1051,16 @@ function setOnlineLook(seat, seats = {}) {
 
 function beginOnlineMatch(seat, net, msg) {
   player = new Player();
-  online = { seat, net, view: new OnlineView(seat, msg.seats), seq: 0, rematchSent: false, doubles: msg.mode === '2v2' };
+  online = { seat, net, view: new OnlineView(seat, msg.seats), seq: 0, rematchSent: false, doubles: msg.mode === '2v2', cup: msg.cup };
   net.on('s', (snap) => online?.net === net && online.view.onSnapshot(snap, performance.now(), net.rtt, player));
-  net.on('rematch', (m) => setStatus('over-status', m.total > 2 ? `Revancha: ${m.ready} de ${m.total} listos` : `${m.by ?? 'Tu rival'} quiere la revancha`));
+  net.on('rematch', (m) => {
+    if (online?.cup) ranking.ready = `${m.ready} de ${m.total} listos`;
+    else setStatus('over-status', m.total > 2 ? `Revancha: ${m.ready} de ${m.total} listos` : `${m.by ?? 'Tu rival'} quiere la revancha`);
+  });
+  net.on('table', (m) => {
+    ranking.set(m, performance.now());
+    if (online && appState === 'over') showRoundOver(online.view.match);
+  });
   // Alguien se ha ido (juega un bot en su sitio) o ha vuelto.
   net.on('notice', (m) => {
     const info = online?.view.info;
@@ -1082,7 +1090,9 @@ function beginOnlineMatch(seat, net, msg) {
   helpTimer = msg.back ? 0 : HELP_TIME;
   document.getElementById('rematch').textContent = 'Revancha';
   setStatus('over-status', '');
+  ranking.hide();
   setAppState('playing');
+  if (online.cup && !msg.back) showNotice(`Ronda ${online.cup.round} de ${online.cup.rounds}: juegas con ${matesOf('mate').join(' y ')}`);
 }
 
 const NOTICE_TIME = 3.5;
@@ -1122,6 +1132,9 @@ function seatName(seat) {
   return online.view.info[seat]?.name ?? 'Bot';
 }
 
+// Cómo se llaman tu pareja ('mate') o tus rivales ('rival').
+const matesOf = (rel) => Object.keys(online.view.info).filter((k) => online.view.rel(k) === rel).map(seatName);
+
 function onlineBanner(m) {
   if (m.st === 'SERVE_WAIT') {
     const left = Math.ceil(SERVE_LIMIT - m.tm);
@@ -1140,19 +1153,38 @@ function updateOnlineHud(m) {
   setHud('setsAi', m.sets.map((s) => s.ai).join(' '));
   setHud('servePlayer', live && m.srv === 'player' ? '●' : '');
   setHud('serveAi', live && m.srv === 'ai' ? '●' : '');
-  setHud('scoreTag', m.stag);
-  setHud('gamesPlayer', live ? String(m.games.player) : '');
-  setHud('gamesAi', live ? String(m.games.ai) : '');
+  setHud('scoreTag', online.cup ? `Ronda ${online.cup.round} · ${m.stag}` : m.stag);
+  // En un americano no hay juegos: solo puntos.
+  const games = live && !online.cup;
+  setHud('gamesPlayer', games ? String(m.games.player) : '');
+  setHud('gamesAi', games ? String(m.games.ai) : '');
   setHud('pointsPlayer', live ? m.pts.player : '');
   setHud('pointsAi', live ? m.pts.ai : '');
   setHud('banner', onlineBanner(m));
   setHud('difficulty', `${touch.active ? '' : 'Online · '}Sala ${lobby.code ?? ''} · ${Math.round(online.net.rtt * 1000)} ms`);
 }
 
+// Americano: la clasificación tras cada ronda y, al acabar la última, quién gana.
+const ranking = new RoundTable();
+function showRoundOver(m) {
+  if (!ranking.table) return;
+  const { champion, title, detail, next } = ranking.texts(m.win && m.win === 'player', matesOf('rival'));
+  document.getElementById('over-title').textContent = title;
+  document.getElementById('over-sets').textContent = ranking.table.over ? '' : m.setsText;
+  document.getElementById('over-detail').textContent = detail;
+  if (!online.rematchSent) document.getElementById('rematch').textContent = next;
+  document.getElementById('over-stats').hidden = true;
+  ranking.show(true);
+  if (!ranking.table.over || online.cupOver) return;
+  online.cupOver = true;
+  reward(challenges.match({ won: champion, doubles: true, online: true }));
+  if (champion) confetti.start();
+}
+
 function showOnlineOver(m) {
   const won = m.win === 'player';
   const d = online.doubles;
-  const rivals = Object.keys(online.view.info).filter((k) => online.view.rel(k) === 'rival').map(seatName);
+  const rivals = matesOf('rival');
   document.getElementById('over-title').textContent = won ? (d ? '¡Habéis ganado!' : '¡Has ganado!') : `Gana${rivals.length > 1 ? 'n' : ''} ${rivals.join(' y ')}`;
   document.getElementById('over-sets').textContent = m.setsText;
   document.getElementById('over-detail').textContent =
@@ -1161,7 +1193,8 @@ function showOnlineOver(m) {
   offerHarder(false);
   showLevel(false);
   document.getElementById('find-again').hidden = !lobby.room?.quick;
-  reward(challenges.match({ won, doubles: d, online: true }));
+  if (online.cup) showRoundOver(m);
+  else reward(challenges.match({ won, doubles: d, online: true }));
   showOver();
 }
 
@@ -1172,7 +1205,8 @@ function checkOnlinePoint(m) {
   if (over && !online.pointOver && m.last) {
     const meshes = { player: [], ai: [] };
     for (const k of Object.keys(online.view.info)) meshes[online.view.rel(k) === 'rival' ? 'ai' : 'player'].push(seatMeshes[k]);
-    celebrate(m.last, meshes);
+    // Una ronda de un americano la celebra quien la gana, aunque el último punto sea del otro.
+    celebrate(online.cup && m.st === 'MATCH_OVER' ? { ...m.last, type: m.win ? 'match' : 'point', winner: m.win ?? m.last.winner } : m.last, meshes);
     reward(challenges.point(m.last));
   }
   online.pointOver = over;
@@ -1226,6 +1260,8 @@ function onlineFrame(dt, now) {
 
   const m = v.match;
   if (appState === 'waiting') setHud('waitTime', waitClock(now));
+  const clock = appState === 'over' ? ranking.clock(now) : null;
+  if (clock !== null) setStatus('over-status', clock);
   if (m) {
     updateOnlineHud(m);
     checkOnlinePoint(m);

@@ -1,6 +1,6 @@
 import { NetClient, resolveServerUrls, blockedFallbackUrl } from './NetClient.js';
 import { RivalSearch } from './RivalSearch.js';
-import { FORMATS, DEUCE_RULES } from '../game/Scoring.js';
+import { FORMATS, DEUCE_RULES, ROUND_POINTS } from '../game/Scoring.js';
 import { packLook } from '../config/look.js';
 import { onProfileChange, profile } from '../ui/Profile.js';
 
@@ -13,6 +13,7 @@ const TIPS = [
   'Cuando la bola sale por la puerta puedes salir a por ella.',
   'Pasa el enlace de la sala y tus amigos entrarán directos.',
   'En 2 contra 2 puedes completar los huecos con bots.',
+  'En un americano cambias de pareja en cada ronda y sumas tus propios puntos.',
 ];
 const TIP_EVERY = 5;
 const SLOW_AFTER = 10;
@@ -119,10 +120,11 @@ export class OnlineLobby {
       this.search.stop();
       return this.#lobby();
     }
-    if (a === 'mode-1v1' || a === 'mode-2v2') return this.net?.send({ t: 'config', mode: a.slice(5) });
+    if (a === 'mode-1v1' || a === 'mode-2v2' || a === 'mode-americano') return this.net?.send({ t: 'config', mode: a.slice(5) });
     if (a === 'bots') return this.net?.send({ t: 'config', bots: !this.room?.bots });
     if (a === 'format') return this.net?.send({ t: 'config', format: nextKey(FORMATS, this.room?.format) });
     if (a === 'deuce') return this.net?.send({ t: 'config', deuce: nextKey(DEUCE_RULES, this.room?.deuce) });
+    if (a === 'points') return this.net?.send({ t: 'config', points: ROUND_POINTS[(ROUND_POINTS.indexOf(this.room?.points) + 1) % ROUND_POINTS.length] });
     if (a === 'switch') return this.net?.send({ t: 'switch' });
     if (a === 'start') return this.net?.send({ t: 'start' });
     if (a === 'join') return this.#join($('join-code').value);
@@ -352,14 +354,21 @@ export class OnlineLobby {
       b.disabled = !m.host;
     }
     const botsBtn = this.screen.querySelector('[data-online="bots"]');
-    botsBtn.hidden = m.mode !== '2v2';
+    botsBtn.hidden = m.mode === '1v1';
     botsBtn.disabled = !m.host;
     botsBtn.classList.toggle('selected', m.bots);
     botsBtn.textContent = m.bots ? 'Completar con bots: Sí' : 'Completar con bots: No';
-    // Duración y regla del 40-40. Un servidor de antes no las manda.
+    // Duración y regla del 40-40 o, en un americano, los puntos de cada ronda. Un servidor de antes no las manda.
     this.screen.querySelector('.room-rules').hidden = !m.format;
+    const cup = m.mode === 'americano';
+    $('room-about').hidden = !cup;
+    const points = this.screen.querySelector('[data-online="points"]');
+    points.hidden = !cup;
+    points.disabled = !m.host;
+    points.textContent = `Puntos por ronda: ${m.points}`;
     for (const [what, table, title] of [['format', FORMATS, 'Duración'], ['deuce', DEUCE_RULES, '40-40']]) {
       const b = this.screen.querySelector(`[data-online="${what}"]`);
+      b.hidden = cup;
       b.textContent = `${title}: ${table[m[what]]?.label ?? ''}`;
       b.disabled = !m.host;
     }
@@ -376,7 +385,7 @@ export class OnlineLobby {
         list.appendChild(li);
       }
     }
-    this.screen.querySelector('[data-online="switch"]').hidden = m.mode !== '2v2';
+    this.screen.querySelector('[data-online="switch"]').hidden = m.mode === '1v1';
     const start = this.screen.querySelector('[data-online="start"]');
     start.hidden = !m.host;
     start.disabled = !m.canStart;

@@ -15,6 +15,11 @@ export const DEUCE_RULES = {
   advantage: { label: 'Ventaja', decidesAt: Infinity },
 };
 
+// Puntos de cada ronda de un americano (ver Americano.js). Con cualquiera de ellos los cuatro sacan lo mismo.
+export const ROUND_POINTS = [16, 24, 32];
+export const validRoundPoints = (v, fallback = ROUND_POINTS[0]) => (ROUND_POINTS.includes(v) ? v : fallback);
+const SERVES_IN_A_ROW = 2;
+
 // Duración y regla válidas, vengan del menú, de lo guardado en el navegador o de la red.
 const has = (table, key) => typeof key === 'string' && Object.hasOwn(table, key);
 export const validFormat = (v, fallback = 'best3') => (has(FORMATS, v) ? v : fallback);
@@ -151,5 +156,59 @@ export class MatchScore {
         return `${s[first]}-${s[second]}${tb}`;
       })
       .join('  ');
+  }
+}
+
+// Ronda de un americano: se juega un número fijo de puntos y cada uno vale uno, así que puede acabar en empate.
+export class RoundScore {
+  constructor({ total, firstServer = 'player' }) {
+    this.total = validRoundPoints(total);
+    this.firstServer = firstServer;
+    this.points = zero();
+    this.winner = null;
+    // Lo que en un partido lleva juegos y sets, y aquí no cuenta.
+    this.deuce = 'golden';
+    this.format = null;
+    this.sets = [];
+    this.setsWon = zero();
+    this.games = zero();
+    this.tiebreak = this.isDecisive = this.isDeuce = this.endsSwapped = false;
+    this.advantage = null;
+  }
+
+  get played() {
+    return this.points.player + this.points.ai;
+  }
+
+  get isLast() {
+    return this.played === this.total - 1;
+  }
+
+  get server() {
+    return Math.floor(this.played / SERVES_IN_A_ROW) % 2 === 0 ? this.firstServer : rival(this.firstServer);
+  }
+
+  get serveSide() {
+    return this.played % 2 === 0 ? 'right' : 'left';
+  }
+
+  get tag() {
+    return this.played === this.total ? 'Final' : `Punto ${this.played + 1} de ${this.total}`;
+  }
+
+  pointLabel(who) {
+    return String(this.points[who]);
+  }
+
+  pointWon(winner) {
+    if (this.played < this.total) this.points[winner]++;
+    const over = this.played === this.total;
+    const { player, ai } = this.points;
+    if (over && player !== ai) this.winner = player > ai ? 'player' : 'ai';
+    return { type: over ? 'match' : 'point', changeEnds: false, winner: this.winner };
+  }
+
+  setsText(first = 'player') {
+    return `${this.points[first]}-${this.points[rival(first)]}`;
   }
 }

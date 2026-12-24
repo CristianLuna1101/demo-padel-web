@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { cleanLook, packLook, randomLook } from '../src/config/look.js';
 import { PHRASES, SAY_LIMIT } from '../src/config/phrases.js';
-import { validDeuce, validFormat } from '../src/game/Scoring.js';
+import { validDeuce, validFormat, validRoundPoints } from '../src/game/Scoring.js';
+import { Americano } from '../src/game/Americano.js';
 import { OnlineMatch, TICK, SEATS } from './OnlineMatch.js';
 import { cleanName, shorten } from './names.js';
 import { send } from './send.js';
@@ -25,8 +26,10 @@ const IDLE_MS = Number(process.env.IDLE_MS) || 45000;
 // A partir de aquí, cada sala nueva cierra la más antigua que se haya quedado sin nadie.
 const MAX_ROOMS = 500;
 // Orden en que se sientan los que entran: primero el equipo contrario al anfitrión, luego su compañero.
-const JOIN_ORDER = { '1v1': ['a0', 'p0'], '2v2': ['a0', 'p1', 'a1', 'p0'] };
-const MODE_SEATS = { '1v1': ['p0', 'a0'], '2v2': SEATS };
+const JOIN_ORDER = { '1v1': ['a0', 'p0'], '2v2': ['a0', 'p1', 'a1', 'p0'], americano: ['a0', 'p1', 'a1', 'p0'] };
+const MODE_SEATS = { '1v1': ['p0', 'a0'], '2v2': SEATS, americano: SEATS };
+// Descanso entre dos rondas de un americano, para ver la clasificación. Si todos dan a «Listo», se empieza antes.
+const BREAK_MS = Number(process.env.BREAK_MS) || 15000;
 
 export const rooms = new Map();
 
@@ -66,7 +69,8 @@ class Member {
   }
 }
 
-// Sala: hasta 4 personas (2 contra 2) o 2 (1 contra 1). El anfitrión elige modo, bots, duración y cuándo empezar.
+// Sala: hasta 4 personas (2 contra 2 o americano) o 2 (1 contra 1). El anfitrión elige modo, bots, duración y cuándo
+// empezar.
 export class Room {
   constructor(ws, { deuce, format, level, name, look, quick = false }) {
     this.code = newCode();
@@ -77,10 +81,14 @@ export class Room {
     this.level = level;
     this.mode = '1v1';
     this.bots = false;
+    this.points = validRoundPoints();
     this.seats = { p0: null, p1: null, a0: null, a1: null };
     this.info = {};
     this.nextName = 1;
     this.match = null;
+    // El americano que se está jugando (ver Americano.js) y cuándo empieza la ronda siguiente.
+    this.cup = null;
+    this.breakEnd = 0;
     this.paused = false;
     this.replay = false;
     this.rematch = new Set();
@@ -113,10 +121,14 @@ export class Room {
     return !!this.match?.match.isOver;
   }
 
+  get doubles() {
+    return this.mode !== '1v1';
+  }
+
   // Se puede empezar con todos los puestos ocupados, o con al menos 2 personas si se completa con bots.
   get canStart() {
     if (this.match || this.present.length < this.humans) return false;
-    return this.humans === MODE_SEATS[this.mode].length || (this.bots && this.mode === '2v2' && this.humans >= 2);
+    return this.humans === MODE_SEATS[this.mode].length || (this.bots && this.doubles && this.humans >= 2);
   }
 
   get waitText() {
@@ -124,7 +136,7 @@ export class Room {
     if (lost) return `Esperando a que vuelva ${lost.name}`;
     const free = MODE_SEATS[this.mode].length - this.humans;
     if (this.canStart) return free > 0 ? `Listo: ${free === 1 ? 'el hueco libre lo ocupa un bot' : `los ${free} huecos libres los ocupan bots`}` : 'Listos para jugar';
-    if (this.mode === '2v2' && this.bots) return 'Hace falta al menos otra persona';
+    if (this.doubles && this.bots) return 'Hace falta al menos otra persona';
     return free === 1 ? 'Falta 1 jugador' : `Faltan ${free} jugadores`;
   }
 
@@ -137,7 +149,7 @@ export class Room {
     for (const s of MODE_SEATS[this.mode]) seats[s] = this.seats[s]?.name ?? null;
     send(member.ws, {
       t: 'lobby', code: this.code, key: member.key, mode: this.mode, bots: this.bots, seats, you: this.seatOf(member),
-      deuce: this.deuce, format: this.format,
+      deuce: this.deuce, format: this.format, points: this.points,
       off: MODE_SEATS[this.mode].filter((s) => this.seats[s]?.away),
       host: member === this.host, canStart: this.canStart, wait: this.waitText, playing: !!this.match, quick: this.quick,
     });
@@ -150,7 +162,28 @@ export class Room {
   #sendStart(member, back = false) {
     const you = this.seatOf(member);
     this.#sendLobbyTo(member);
-    send(member.ws, { t: 'start', mode: this.mode, seats: { ...this.info, [you]: { name: member.name, look: member.look, bot: false } }, you, back });
+    send(member.ws, {
+      t: 'start', mode: this.doubles ? '2v2' : '1v1', seats: { ...this.info, [you]: { name: member.name, look: member.look, bot: false } }, you, back,
+      cup: this.cup ? { round: this.isOver ? this.cup.results.length : this.cup.round, rounds: this.cup.rounds } : undefined,
+    });
+  }
+
+  // Clasificación del americano al acabar cada ronda, y con quién toca en la siguiente.
+  #sendTable(member) {
+    const { cup } = this;
+    const me = cup.people.find((p) => p.member === member);
+    const { mate, rivals } = cup.pairing(me);
+    send(member.ws, {
+      t: 'table', over: cup.isOver, round: cup.results.length, rounds: cup.rounds,
+      rows: cup.table.map(({ person, rounds, total, place }) => ({ name: person.name, rounds, total, place, me: person === me })),
+      next: cup.isOver ? null : { mate: mate.name, rivals: rivals.map((p) => p.name), left: Math.max(0, Math.ceil((this.breakEnd - Date.now()) / 1000)) },
+    });
+  }
+
+  #endRound() {
+    this.cup.finish(this.match.match.score.points);
+    this.breakEnd = Date.now() + BREAK_MS;
+    for (const m of this.members) this.#sendTable(m);
   }
 
   #sit(seat, ws, name, look) {
@@ -211,7 +244,7 @@ export class Room {
 
   configure(member, msg) {
     if (member !== this.host || this.match) return;
-    if (msg.mode === '1v1' || msg.mode === '2v2') {
+    if (typeof msg.mode === 'string' && Object.hasOwn(MODE_SEATS, msg.mode)) {
       if (msg.mode === '1v1' && this.humans > 2) return send(member.ws, { t: 'error', msg: 'Hay más de 2 personas en la sala' });
       if (msg.mode === '1v1') {
         // Uno en cada equipo (si estaban juntos, uno pasa al otro).
@@ -223,22 +256,42 @@ export class Room {
     if (typeof msg.bots === 'boolean') this.bots = msg.bots;
     this.deuce = validDeuce(msg.deuce, this.deuce);
     this.format = validFormat(msg.format, this.format);
+    this.points = validRoundPoints(msg.points, this.points);
     this.sendLobby();
+  }
+
+  // Quién juega en cada puesto: las personas de la sala y, en los huecos, bots.
+  #lineUp() {
+    const seats = MODE_SEATS[this.mode];
+    const free = seats.filter((s) => !this.seats[s]).length;
+    let bots = 0;
+    return Object.fromEntries(seats.map((s) => {
+      const member = this.seats[s];
+      if (member) return [s, { member, name: member.name, look: member.look }];
+      return [s, { member: null, name: free > 1 ? `Bot ${++bots}` : 'Bot', look: packLook({ ...randomLook(), shirtColor: 0 }) }];
+    }));
+  }
+
+  // En un americano, la primera ronda es con los equipos de la sala y en las demás cambia cada uno de sitio.
+  #nextRound() {
+    if (!this.cup || this.cup.isOver) this.cup = new Americano(Object.values(this.#lineUp()));
+    const { seats } = this.cup;
+    for (const s of SEATS) this.seats[s] = seats[s].member;
+    return seats;
   }
 
   start() {
     this.stop();
+    const people = this.mode === 'americano' ? this.#nextRound() : this.#lineUp();
     const kinds = {};
     this.info = {};
-    let bots = 0;
-    const free = MODE_SEATS[this.mode].filter((s) => !this.seats[s]).length;
-    for (const s of MODE_SEATS[this.mode]) {
-      const m = this.seats[s];
-      const bot = !m || m.away;
+    for (const [s, { member, name, look }] of Object.entries(people)) {
+      const bot = !member || member.away;
       kinds[s] = bot ? 'bot' : 'human';
-      this.info[s] = { name: m ? this.#shownName(m) : free > 1 ? `Bot ${++bots}` : 'Bot', look: m?.look ?? packLook({ ...randomLook(), shirtColor: 0 }), bot };
+      this.info[s] = { name: member ? this.#shownName(member) : name, look, bot };
     }
-    this.match = new OnlineMatch({ deuce: this.deuce, format: this.format, seats: kinds, level: this.level });
+    this.breakEnd = 0;
+    this.match = new OnlineMatch({ deuce: this.deuce, format: this.format, points: this.cup ? this.points : undefined, seats: kinds, level: this.level });
     this.rematch = new Set();
     this.paused = false;
     for (const m of this.members) {
@@ -258,8 +311,7 @@ export class Room {
       try {
         while (acc >= TICK) {
           acc -= TICK;
-          this.match.step();
-          if (this.match.tick % SNAPSHOT_EVERY === 0) this.broadcast(this.match.snapshot());
+          this.step();
         }
       } catch (e) {
         // Un fallo en esta partida no puede acabar con las demás.
@@ -267,6 +319,13 @@ export class Room {
         this.close('Ha habido un problema y la partida se ha cerrado.');
       }
     }, LOOP_MS);
+  }
+
+  // Un paso del partido: lo que se ve va a todos y, si acaba una ronda de un americano, la clasificación.
+  step() {
+    this.match.step();
+    if (this.match.tick % SNAPSHOT_EVERY === 0) this.broadcast(this.match.snapshot());
+    if (this.cup && this.isOver && !this.breakEnd) this.#endRound();
   }
 
   stop() {
@@ -332,6 +391,7 @@ export class Room {
     this.match.resetInput(this.seatOf(member));
     this.#sendStart(member, true);
     send(ws, this.match.snapshot());
+    if (this.cup && this.isOver) this.#sendTable(member);
   }
 
   // Se le ha cortado la conexión.
@@ -346,7 +406,7 @@ export class Room {
     member.away = true;
     member.lostAt = Date.now();
     if (!this.match) return this.sendLobby();
-    if (this.mode === '2v2') {
+    if (this.doubles) {
       const seat = this.seatOf(member);
       this.match.replaceWithBot(seat);
       this.info[seat] = { name: this.#shownName(member), look: member.look, bot: true };
@@ -362,7 +422,7 @@ export class Room {
     member.away = false;
     if (!this.match) return this.sendLobby();
     const seat = this.seatOf(member);
-    const doubles = this.mode === '2v2';
+    const { doubles } = this;
     if (doubles) {
       this.match.replaceWithHuman(seat);
       this.info[seat] = { name: member.name, look: member.look, bot: false };
@@ -402,6 +462,8 @@ export class Room {
         const idle = this.members.find((m) => this.match.idleTime(this.seatOf(m)) * 1000 > IDLE_MS);
         if (idle) return this.leave(idle, true);
       }
+      // Tras el descanso, la ronda siguiente.
+      if (this.breakEnd && now > this.breakEnd && !this.cup.isOver && this.present.length) this.start();
     } else if (now - this.created > ROOM_IDLE_MS) {
       return this.close('La sala se ha cerrado porque llevaba mucho tiempo sin empezar.');
     }
@@ -439,6 +501,8 @@ export class Room {
       if (!member.away) this.match.replaceWithBot(seat);
       this.bots = true;
       this.info[seat] = { name: `${member.name} (bot)`, look: member.look, bot: true };
+      const person = this.cup?.people.find((p) => p.member === member);
+      if (person) Object.assign(person, { member: null, name: this.info[seat].name });
       this.#notice(seat, `${member.name} se ha ido: le sustituye un bot`);
       this.#updatePause();
       if (this.#tryRematch()) return;

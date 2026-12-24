@@ -91,6 +91,16 @@
     #over-stats td { font-weight: 700; white-space: nowrap; }
     #over-stats td:nth-child(2) { font-weight: 400; opacity: 0.7; }
     #over-stats p { font-size: 13px; }
+    /* Clasificación de un americano. */
+    #over-ranking[hidden], .panel #room-about[hidden], .room-rules button[hidden] { display: none; }
+    #over-ranking { margin-top: 14px; font-size: 15px; }
+    #over-ranking table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    #over-ranking th { padding: 2px 8px; font-size: 12px; font-weight: 600; opacity: 0.6; }
+    #over-ranking td { padding: 6px 8px; border-top: 1px solid rgba(255, 255, 255, 0.1); }
+    #over-ranking td:nth-child(1) { width: 1ch; opacity: 0.6; }
+    #over-ranking td:nth-child(2) { max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-weight: 600; }
+    #over-ranking td:last-child { font-size: 17px; font-weight: 700; color: #ffd166; }
+    #over-ranking tr.me { background: rgba(255, 255, 255, 0.1); }
     .side #over-stats table { table-layout: fixed; }
     .side #over-stats :is(th, td) { padding: 3px; }
     .side #over-stats :is(th, td):nth-child(2) { width: 40%; }
@@ -486,7 +496,7 @@
       .over-panel { display: grid; grid-template-columns: auto auto; column-gap: 26px; align-items: center; }
       .side > .over-panel { display: block; }
       .side #over-stats { display: none; }
-      #over-stats { grid-column: 2; grid-row: 1 / span 2; margin-top: 0; font-size: 13px; }
+      #over-stats, #over-ranking { grid-column: 2; grid-row: 1 / span 2; margin-top: 0; font-size: 13px; }
       #over-chat { grid-column: 1 / -1; }
     }
     @media (max-height: 680px) {
@@ -520,7 +530,7 @@
       .team h2 { margin: 0 0 2px; }
       .team li { padding: 1px 0; }
       .room-go { margin-top: 5px; }
-      #over-detail, #over-prize span { display: none; }
+      .over-panel:not(.ranked) #over-detail, #over-prize span { display: none; }
       #over-sets { font-size: 20px; word-spacing: 4px; white-space: nowrap; }
       .over-panel .stack { margin-top: 6px; gap: 5px; }
       .over-panel .stack button { padding: 6px 12px; }
@@ -600,6 +610,7 @@
   <link rel="modulepreload" href="src/game/Challenges.js">
   <link rel="modulepreload" href="src/ui/ChallengeScreen.js">
   <link rel="modulepreload" href="src/ui/LessonScreen.js">
+  <link rel="modulepreload" href="src/ui/RoundTable.js">
   <link rel="modulepreload" href="src/scene/Showcase.js">
   <link rel="modulepreload" href="src/scene/Trophy.js">
   <link rel="modulepreload" href="src/input/TouchControls.js">
@@ -841,10 +852,11 @@
               <div class="room-code" id="room-code"></div>
               <div class="row"><button class="selected" data-online="share">Compartir</button><button data-online="copy">Copiar enlace</button></div>
               <label class="name-field">Tu nombre <input class="player-name" placeholder="Jugador" autocomplete="nickname" spellcheck="false"></label>
-              <div class="row room-rules"><button data-online="format"></button><button data-online="deuce"></button></div>
+              <div class="row room-rules"><button data-online="format"></button><button data-online="deuce"></button><button data-online="points" hidden></button></div>
             </div>
             <div>
-              <div class="row room-mode"><button data-online="mode-1v1">1 contra 1</button><button data-online="mode-2v2">2 contra 2</button></div>
+              <div class="row room-mode"><button data-online="mode-1v1">1 contra 1</button><button data-online="mode-2v2">2 contra 2</button><button data-online="mode-americano">Americano</button></div>
+              <p class="hint" id="room-about" hidden>Tres rondas, cada una con otra pareja. Cada uno suma sus puntos.</p>
               <div class="teams">
                 <div class="team red"><h2>Rojo</h2><ul id="team-p"></ul></div>
                 <div class="team blue"><h2>Azul</h2><ul id="team-a"></ul></div>
@@ -920,6 +932,7 @@
           <p class="status" id="over-status"></p>
         </div>
         <div id="over-stats" hidden><table></table><p></p></div>
+        <div id="over-ranking" hidden><table></table></div>
         <div class="stack">
           <button class="selected" data-action="rematch" id="rematch">Revancha</button>
           <button data-action="harder" id="harder"></button>
