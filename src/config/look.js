@@ -1,7 +1,7 @@
 // Aspecto de un jugador: cara, pelo, ropa y pala. No depende de los gráficos: lo usan el menú, los rivales de la IA y
 // el servidor. De cada parte se guarda el número de la opción elegida, y todo el aspecto cabe en un texto con una cifra
-// (o una letra, a partir de la décima) por parte. Para que valgan los aspectos ya guardados, las opciones y las partes
-// nuevas van al final de su lista; `shown` dice en qué orden se enseñan.
+// (o una letra, a partir de la décima) por parte; el dorsal ocupa dos. Para que valgan los aspectos ya guardados, las
+// opciones y las partes nuevas van al final de su lista; `shown` dice en qué orden se enseñan.
 const CLOTHES = [
   ['Negro', 0x15181d], ['Blanco', 0xf4f4f4], ['Azul marino', 0x1e3a6e], ['Celeste', 0x38a3e0],
   ['Verde', 0x2f9e5b], ['Amarillo', 0xf2c21a], ['Naranja', 0xf07c1f], ['Rosa', 0xe85a9b],
@@ -24,24 +24,31 @@ export const LOOK = {
   racket: clothes('Pala'),
   // El primero no es un color: la camiseta va del color del equipo (ver shirts.js).
   shirtColor: { label: 'Color', colors: [['El de tu equipo', null], ...CLOTHES], shown: [0, ...RAINBOW.map((n) => n + 1)] },
+  // Dorsal: 0 es sin número, y del 1 al 100, los números del 0 al 99. Ocupa dos cifras.
+  number: { label: 'Número en la espalda', count: 101, width: 2 },
 };
 export const LOOK_PARTS = Object.keys(LOOK);
-export const DEFAULT_LOOK = Object.freeze({ skin: 2, hair: 2, hairColor: 1, beard: 0, hat: 1, hatColor: 0, shirt: 0, bottom: 0, bottomColor: 0, shoes: 1, racket: 1, shirtColor: 0 });
+export const DEFAULT_LOOK = Object.freeze({ skin: 2, hair: 2, hairColor: 1, beard: 0, hat: 1, hatColor: 0, shirt: 0, bottom: 0, bottomColor: 0, shoes: 1, racket: 1, shirtColor: 0, number: 0 });
 
-const choices = (part) => LOOK[part].colors ?? LOOK[part].options;
+const countOf = (part) => LOOK[part].count ?? (LOOK[part].colors ?? LOOK[part].options).length;
 export const lookColor = (look, part) => LOOK[part].colors[look[part]][1];
 export const cssColor = (color) => `#${color.toString(16).padStart(6, '0')}`;
 
-export const packLook = (look) => LOOK_PARTS.map((part) => look[part].toString(36)).join('');
+export const shirtNumber = (look) => (look.number ? String(look.number - 1) : '');
+
+export const packLook = (look) => LOOK_PARTS.map((part) => look[part].toString(36).padStart(LOOK[part].width ?? 1, '0')).join('');
 
 // Lo que falte o no exista se queda como el aspecto de siempre (el texto puede venir de otra versión o de otra persona).
 export function unpackLook(text) {
   const look = { ...DEFAULT_LOOK };
   if (typeof text !== 'string') return look;
-  LOOK_PARTS.forEach((part, i) => {
-    const n = parseInt(text[i], 36);
-    if (n < choices(part).length) look[part] = n;
-  });
+  let at = 0;
+  for (const part of LOOK_PARTS) {
+    const { width = 1 } = LOOK[part];
+    const n = parseInt(text.slice(at, at + width), 36);
+    if (n >= 0 && n < countOf(part)) look[part] = n;
+    at += width;
+  }
   return look;
 }
 
@@ -49,11 +56,12 @@ export const cleanLook = (text) => packLook(unpackLook(text));
 
 // Aspecto al azar, creíble: pocos pelos de colores y barba solo a veces.
 export function randomLook(random = Math.random) {
-  const pick = (part, limit = choices(part).length) => Math.floor(random() * limit);
+  const pick = (part, limit = countOf(part)) => Math.floor(random() * limit);
   const look = {};
   for (const part of LOOK_PARTS) look[part] = pick(part);
   if (random() < 0.85) look.hairColor = pick('hairColor', 6);
   look.bottom = random() < 0.55 ? 0 : 1 + pick('bottom', 2);
   look.beard = look.bottom !== 1 && look.hair < 4 && random() < 0.35 ? 1 : 0;
+  look.number = 1 + pick('number', 100);
   return look;
 }

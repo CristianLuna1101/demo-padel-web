@@ -2,10 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { DEFAULT_LOOK, LOOK, LOOK_PARTS, cleanLook, packLook, randomLook, unpackLook } from '../src/config/look.js';
+import { DEFAULT_LOOK, LOOK, LOOK_PARTS, cleanLook, packLook, randomLook, shirtNumber, unpackLook } from '../src/config/look.js';
 import { bodyPieces, racketPieces } from '../src/scene/outfit.js';
 import { KITS, alike, shirtColors } from '../src/config/shirts.js';
-import { COACH, MATE, RIVALS } from '../src/config/rivals.js';
+import { COACH, MATE, RIVALS, wear } from '../src/config/rivals.js';
 
 const glb = readFileSync(new URL('../assets/modelos/jugador.glb', import.meta.url));
 const model = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString());
@@ -23,12 +23,30 @@ test('lo que llega mal se queda como el aspecto de siempre', () => {
   const usual = packLook(DEFAULT_LOOK);
   for (const bad of [undefined, null, 5, {}, '', 'zzzzzzzzzzzz', '<>/ -+.,;:_@', '<b>']) assert.equal(cleanLook(bad), usual, String(bad));
   assert.equal(cleanLook('4').slice(0, 1), '4');
-  assert.equal(cleanLook(`${usual}999`).length, LOOK_PARTS.length);
+  assert.equal(cleanLook(`${usual}999`), usual);
+  for (const number of ['-1', '-0', '2t', 'zz', '%%', '']) assert.equal(cleanLook(usual.slice(0, -2) + number), usual, number);
 });
 
-test('los aspectos guardados antes de que hubiera color de camiseta siguen valiendo', () => {
+test('los aspectos guardados antes de que hubiera color de camiseta o dorsal siguen valiendo', () => {
   const old = unpackLook('24403221356');
-  assert.deepEqual(old, { skin: 2, hair: 4, hairColor: 4, beard: 0, hat: 3, hatColor: 2, shirt: 2, bottom: 1, bottomColor: 3, shoes: 5, racket: 6, shirtColor: 0 });
+  assert.deepEqual(old, { skin: 2, hair: 4, hairColor: 4, beard: 0, hat: 3, hatColor: 2, shirt: 2, bottom: 1, bottomColor: 3, shoes: 5, racket: 6, shirtColor: 0, number: 0 });
+  assert.deepEqual(unpackLook('244032213569'), { ...old, shirtColor: 9 });
+});
+
+test('el dorsal va del 0 al 99, o no se lleva', () => {
+  const wearing = (number) => ({ ...DEFAULT_LOOK, number });
+  assert.equal(shirtNumber(DEFAULT_LOOK), '');
+  for (let n = 0; n < 100; n++) assert.equal(shirtNumber(unpackLook(packLook(wearing(n + 1)))), String(n));
+  for (let i = 0; i < 300; i++) assert.match(shirtNumber(randomLook()), /^\d{1,2}$/);
+  assert.equal(shirtNumber(randomLook(() => 0.9999)), '99');
+});
+
+test('los rivales del torneo llevan su apellido y un número distinto cada uno', () => {
+  assert.deepEqual([wear(RIVALS.canon).name, shirtNumber(wear(RIVALS.canon))], ['Cañón', '99']);
+  assert.equal(wear(MATE).name, 'Alba');
+  const numbers = [MATE, ...Object.values(RIVALS)].map((who) => shirtNumber(wear(who)));
+  assert.equal(new Set(numbers).size, numbers.length);
+  assert.ok(numbers.every(Boolean));
 });
 
 test('cada opción se enseña una vez y los personajes del juego tienen un aspecto completo', () => {
@@ -38,7 +56,7 @@ test('cada opción se enseña una vez y los personajes del juego tienen un aspec
 
 test('el modelo tiene las piezas de cada opción', () => {
   for (const part of LOOK_PARTS) {
-    const count = (LOOK[part].options ?? LOOK[part].colors).length;
+    const count = LOOK[part].count ?? (LOOK[part].options ?? LOOK[part].colors).length;
     for (let n = 0; n < count; n++) {
       for (let hat = 0; hat < LOOK.hat.options.length; hat++) {
         const look = { ...DEFAULT_LOOK, hat, [part]: n };
@@ -53,14 +71,14 @@ test('el modelo tiene las piezas de cada opción', () => {
 
 // ---------- Color de la camiseta de cada uno ----------
 const SHIRTS = LOOK.shirtColor.colors;
-const wear = (n) => ({ ...DEFAULT_LOOK, shirtColor: n });
+const inShirt = (n) => ({ ...DEFAULT_LOOK, shirtColor: n });
 // Todas las combinaciones de camisetas de unos puestos.
 function* combos(seats) {
-  for (let i = 0; i < SHIRTS.length ** seats.length; i++) yield Object.fromEntries(seats.map((s, k) => [s, wear(Math.floor(i / SHIRTS.length ** k) % SHIRTS.length)]));
+  for (let i = 0; i < SHIRTS.length ** seats.length; i++) yield Object.fromEntries(seats.map((s, k) => [s, inShirt(Math.floor(i / SHIRTS.length ** k) % SHIRTS.length)]));
 }
 
 test('quien no elige color de camiseta lleva el de su equipo', () => {
-  const looks = { p0: wear(0), p1: wear(0), a0: wear(0), a1: wear(0) };
+  const looks = { p0: inShirt(0), p1: inShirt(0), a0: inShirt(0), a1: inShirt(0) };
   for (const me of Object.keys(looks)) assert.deepEqual(shirtColors(looks, me), { p0: KITS.p[0], p1: KITS.p[1], a0: KITS.a[0], a1: KITS.a[1] });
 });
 

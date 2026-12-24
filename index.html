@@ -115,8 +115,8 @@
     /* Pantallas con jugadores en 3D al lado del panel (src/scene/Showcase.js); en vertical, encima. */
     .screen.side { justify-content: flex-end; background: linear-gradient(to left, rgba(13, 17, 23, 0.7), rgba(13, 17, 23, 0) 65%); touch-action: pan-y; cursor: grab; }
     .side > .panel { width: 330px; margin: auto calc(env(safe-area-inset-right) + 3vw) auto 0; cursor: auto; }
-    .panel .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 12px 0 4px; }
-    .panel .tabs button { padding: 6px 4px; font-size: 14px; }
+    .panel .tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 12px 0 4px; }
+    .panel .tabs button { padding: 6px 2px; font-size: 13.5px; }
     .panel .tabs + div { display: grid; grid-template-columns: 1fr; align-content: start; min-height: 212px; }
     .panel .tabs + div h2 { margin: 12px 0 7px; }
     .panel .chips, .panel .swatches { flex-wrap: wrap; gap: 6px; }
@@ -124,6 +124,11 @@
     .panel .swatches button { width: 32px; height: 32px; padding: 0; background: var(--color); border: 2px solid rgba(255, 255, 255, 0.25); border-radius: 50%; }
     .panel .swatches button.selected { background: var(--color); border-color: #fff; box-shadow: 0 0 0 2px #2563eb; }
     .off { opacity: 0.35; }
+    .panel .dorsal { align-items: center; margin-bottom: 10px; }
+    .panel .dorsal button { width: 44px; height: 44px; padding: 0; font-size: 22px; line-height: 1; touch-action: manipulation; }
+    .panel .dorsal input { font: inherit; width: 2.6ch; padding: 4px 6px; font-size: 32px; font-weight: 800; letter-spacing: normal; text-align: center; color: #fff; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 8px; }
+    .dorsal ~ p { font-size: 13px; }
+    .dorsal ~ .chips { margin-top: 10px; }
     /* Torneo: las copas (rellenas las ganadas) y el cuadro. */
     .cups { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 14px 0; }
     .panel .cup { display: flex; align-items: center; gap: 12px; min-width: 215px; padding: 11px 14px; text-align: left; }
@@ -355,10 +360,15 @@
       .panel .chips button { padding: 5px 10px; }
       .panel .swatches { gap: 5px; }
       .panel .swatches button { width: 26px; height: 26px; }
-      .look-go, .panel .tabs { margin-top: 8px; }
-      /* Más ancho que alto: las pestañas y los colores, en una fila. */
-      #look .panel { width: 402px; }
-      .panel .tabs { grid-template-columns: repeat(6, auto); }
+      .look-go { margin-top: 8px; }
+      /* Más ancho que alto: las pestañas, en una columna a la izquierda. */
+      #look .panel { display: grid; grid-template: 'title title' 'tabs name' 'tabs parts' 1fr 'tabs go' / auto 1fr; column-gap: 14px; width: 402px; }
+      #look h1 { grid-area: title; }
+      #look .name-field { grid-area: name; }
+      #look .tabs { grid-area: tabs; grid-template-columns: auto; align-content: start; gap: 5px; margin: 2px 0 0; }
+      #look .tabs button { padding: 5px 9px; font-size: 13px; }
+      #look-parts { grid-area: parts; }
+      #look .look-go { grid-area: go; }
       .cups, .draw { margin: 8px 0; }
       .round { gap: 5px; }
       .tie { padding: 1px 8px; font-size: 12px; }
@@ -376,9 +386,8 @@
       #practice p { font-size: 11px; }
     }
     @media (max-height: 500px) and (max-width: 640px) {
-      #look .panel { width: 343px; padding: 12px 18px; }
-      .panel .tabs { gap: 4px; }
-      .panel .tabs button { font-size: 13px; }
+      #look .panel { column-gap: 10px; width: 343px; padding: 10px 14px; }
+      #look .tabs button { padding: 4px 7px; font-size: 12.5px; }
       .panel .chips, .panel .swatches { gap: 4px; }
       .panel .chips button { padding: 5px 6px; font-size: 13px; }
       .panel .swatches button { width: 22px; height: 22px; }
@@ -463,6 +472,7 @@
   <link rel="modulepreload" href="src/scene/BasicPlayerMesh.js">
   <link rel="modulepreload" href="src/scene/AimMarker.js">
   <link rel="modulepreload" href="src/scene/outfit.js">
+  <link rel="modulepreload" href="src/scene/ShirtBack.js">
   <link rel="modulepreload" href="src/scene/Impacts.js">
   <link rel="modulepreload" href="src/scene/ImpactEffects.js">
   <link rel="modulepreload" href="src/audio/ImpactSounds.js">

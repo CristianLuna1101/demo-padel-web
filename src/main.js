@@ -19,7 +19,7 @@ import { FORMATS, DEUCE_RULES } from './game/Scoring.js';
 import { SERVE_CHARGE_TIME, SERVE_SAFE_POWER, serveBoxOf, serveTarget } from './game/Serve.js';
 import { Practice, DRILLS } from './game/Practice.js';
 import { LEVELS, loadRecord, saveRecord } from './config/options.js';
-import { COACH } from './config/rivals.js';
+import { COACH, wear } from './config/rivals.js';
 import { cssColor, randomLook, unpackLook } from './config/look.js';
 import { KITS, shirtColors } from './config/shirts.js';
 import { PHRASES } from './config/phrases.js';
@@ -183,7 +183,7 @@ function dressAll(meshes, looks, me) {
 }
 // Contra la IA: tú, tu pareja en dobles y los rivales.
 function dressOffline(rivals = [], mate = null) {
-  const looks = { p0: profile.look };
+  const looks = { p0: { ...profile.look, name: profile.name } };
   if (mate) looks.p1 = mate;
   rivals.forEach((look, i) => (looks[`a${i}`] = look));
   dressAll({ p0: playerMesh, p1: partnerMesh, a0: aiMesh, a1: ai2Mesh }, looks, 'p0');
@@ -608,7 +608,7 @@ function showOfflineMeshes() {
 
 const lookScreen = new LookScreen({
   onChange: () => dressOffline(),
-  onView: (view) => (showcase.view = view),
+  onView: (view) => showcase.look(view),
 });
 
 function openLook() {
@@ -623,7 +623,7 @@ const cups = new TournamentScreens({
   show(screen, looks = [], mate = null) {
     setAppState(screen);
     if (!looks.length) return;
-    dressOffline(looks.map(unpackLook), mate && unpackLook(mate));
+    dressOffline(looks, mate);
     openShowcase([aiMesh, ai2Mesh].slice(0, looks.length), screen);
   },
 });
@@ -658,7 +658,7 @@ function beginMatch(cup) {
   if (ai2) ai2.homeLane = 1;
   teams = { player: partner ? [player, partner] : [player], ai: ai2 ? [ai, ai2] : [ai] };
   coordinators = doubles ? [new TeamCoordinator(1, [partner], player), new TeamCoordinator(-1, [ai, ai2])] : [];
-  const look = (who) => (who ? unpackLook(who.look) : randomLook());
+  const look = (who) => who?.wear ?? randomLook();
   dressOffline(teams.ai.map((_, i) => look(cup?.rivals[i])), doubles ? { ...look(cup?.mate), shirtColor: 0 } : null);
   const names = cup?.names ?? (profile.name ? { player: profile.name } : {});
   if (cup) {
@@ -679,7 +679,7 @@ function startPractice(drill) {
   player = new Player();
   match = new Practice(drill, loadRecord(drill));
   ai = match.drill.coach ? new AIController('coach') : null;
-  if (ai) dressOffline([unpackLook(COACH.look)]);
+  if (ai) dressOffline([wear(COACH)]);
   partner = ai2 = null;
   teams = { player: [player], ai: ai ? [ai] : [] };
   coordinators = [];
@@ -874,6 +874,9 @@ function heard({ seat, n }) {
   saidTimer = setTimeout(() => (said.hidden = true), OVER_SAY_TIME);
 }
 
+// En la espalda, los bots de relleno van sin nombre, y quien se ha ido deja el suyo en la del bot.
+const backName = (name) => name.replace(/^Bot( \d)?$| \(bot\)$/, '');
+
 // Colores, nombres del marcador, aspecto y mallas según tu puesto (null = partido contra la IA).
 function setOnlineLook(seat, seats = {}) {
   document.getElementById('hud').classList.toggle('online', !!seat);
@@ -889,7 +892,7 @@ function setOnlineLook(seat, seats = {}) {
     showMesh(ai2Mesh, false);
   }
   for (const [k, m] of Object.entries(seatMeshes)) showMesh(m, !!seat && k in seats, k === seat);
-  if (seat) dressAll(seatMeshes, Object.fromEntries(Object.entries(seats).map(([k, s]) => [k, unpackLook(s.look)])), seat);
+  if (seat) dressAll(seatMeshes, Object.fromEntries(Object.entries(seats).map(([k, s]) => [k, { ...unpackLook(s.look), name: backName(s.name) }])), seat);
   const doubles = Object.keys(seats).length === 4;
   // Online, el marcador lleva los nombres de cada equipo (tu equipo arriba, tú primero).
   const names = (mine) => seatsOf(seats, seat, mine).map((k) => seats[k].name).join(' / ');

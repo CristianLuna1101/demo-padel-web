@@ -7,6 +7,7 @@ import { DEFAULT_LOOK, packLook } from '../config/look.js';
 import { BasicPlayerMesh } from './BasicPlayerMesh.js';
 import { createAimMarker, placeAimMarker } from './AimMarker.js';
 import { bodyPieces, racketPieces } from './outfit.js';
+import { ShirtBack } from './ShirtBack.js';
 
 // Jugador 3D (assets/modelos/jugador.glb, generado con tools/modelos y comprimido con meshoptimizer)
 // animado con AnimationMixer: piernas (parado/carrera) y tronco (parado/carrera/golpe/gesto) se mezclan por separado.
@@ -99,6 +100,7 @@ export class PlayerMesh {
       o.frustumCulled = false;
     });
     this.shirt = color;
+    this.back = new ShirtBack(model.getObjectByName('torso'));
     this.dressed = null;
     this.dress(DEFAULT_LOOK);
     scene.add(this.root);
@@ -128,12 +130,15 @@ export class PlayerMesh {
     this.turn = 0;
   }
 
-  // Pone un aspecto (ver config/look.js) con la camiseta de un color (ver config/shirts.js).
+  // Pone un aspecto (ver config/look.js) con la camiseta de un color (ver config/shirts.js) y, si el aspecto trae
+  // `name`, con ese nombre en la espalda.
   dress(look, shirt = this.shirt) {
-    const wanted = `${packLook(look)}-${shirt}`;
+    const body = bodyPieces(look, shirt);
+    this.back.print(look, shirt, body.franja);
+    const wanted = `${packLook({ ...look, number: 0 })}-${shirt}`;
     if (this.dressed === wanted) return;
     this.shirt = shirt;
-    for (const [name, pieces] of [['body', bodyPieces(look, shirt)], ['paddle', racketPieces(look)]]) {
+    for (const [name, pieces] of [['body', body], ['paddle', racketPieces(look)]]) {
       if (this.dressed) this.meshes[name].geometry.dispose();
       this.meshes[name].geometry = assemble(pieces);
     }

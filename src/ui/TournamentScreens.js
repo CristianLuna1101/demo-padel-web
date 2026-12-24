@@ -1,5 +1,5 @@
 import { CUPS, ROUNDS, Tournament, addTrophy, loadTournament, saveTournament, trophies } from '../game/Tournament.js';
-import { MATE, RIVALS, firstName, teamName } from '../config/rivals.js';
+import { MATE, RIVALS, firstName, teamName, wear } from '../config/rivals.js';
 import { options } from './Menu.js';
 import { profile } from './Profile.js';
 
@@ -93,7 +93,7 @@ export class TournamentScreens {
     $('rival-name').textContent = teamName(rivals);
     $('rival-says').replaceChildren(...rivals.map((id) => element('span', '', rivals.length > 1 ? `${firstName(id)}: ${RIVALS[id].says}` : RIVALS[id].says)));
     $('cup-play').textContent = PLAY[t.round];
-    this.show('bracket', rivals.map((id) => RIVALS[id].look), t.doubles ? MATE.look : null);
+    this.show('bracket', rivals.map((id) => wear(RIVALS[id])), t.doubles ? wear(MATE) : null);
   }
 
   #match(t, round, match) {
@@ -119,8 +119,8 @@ export class TournamentScreens {
     const t = this.current;
     const cup = CUPS[t.cup];
     return {
-      doubles: t.doubles, force: t.force, mateForce: cup.mate, mate: MATE,
-      rivals: t.rivals.map((id) => ({ ...RIVALS[id], name: t.doubles ? firstName(id) : RIVALS[id].name })),
+      doubles: t.doubles, force: t.force, mateForce: cup.mate, mate: { ...MATE, wear: wear(MATE) },
+      rivals: t.rivals.map((id) => ({ ...RIVALS[id], wear: wear(RIVALS[id]), name: t.doubles ? firstName(id) : RIVALS[id].name })),
       names: { player: this.myTeam, ai: teamName(t.rivals) },
       title: `${cup.name} · ${ROUNDS[t.round]}`,
     };

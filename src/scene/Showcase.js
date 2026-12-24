@@ -1,13 +1,14 @@
 // Escaparate: uno o dos jugadores de frente junto al panel de la pantalla, con la pista detrás. Sirve para elegir
 // tu aspecto, para presentar a los rivales del torneo y para levantar la copa. Se giran arrastrando.
 const SPOT_Z = 2.6;
-// Alto que tiene que caber (m), a qué altura se mira, hueco entre los dos jugadores y, para enseñar la pala, en qué
-// momento del golpe se queda.
+// Alto que tiene que caber (m), a qué altura se mira, hueco entre los dos jugadores, para enseñar la pala, en qué
+// momento del golpe se queda, y cuánto se giran (de espaldas, media vuelta).
 const VIEWS = {
-  body: { y: 1.02, height: 2.35, gap: 1.2, swing: 0 },
-  face: { y: 1.62, height: 0.85, gap: 1.2, swing: 0 },
-  racket: { y: 0.96, height: 2.2, gap: 1.2, swing: 0.45 },
-  cup: { y: 1.24, height: 2.75, gap: 1.6, swing: 0 },
+  body: { y: 1.02, height: 2.35, gap: 1.2, swing: 0, spin: 0 },
+  face: { y: 1.62, height: 0.85, gap: 1.2, swing: 0, spin: 0 },
+  back: { y: 1.3, height: 1.25, gap: 1.2, swing: 0, spin: Math.PI },
+  racket: { y: 0.96, height: 2.2, gap: 1.2, swing: 0.45, spin: 0 },
+  cup: { y: 1.24, height: 2.75, gap: 1.6, swing: 0, spin: 0 },
 };
 const WIDTH = 1.7;
 const FOV = { MIN: 30, MAX: 58 };
@@ -47,6 +48,13 @@ export class Showcase {
     this.drag = null;
   }
 
+  // Cambia lo que se enseña. Lo que se haya girado arrastrando se deshace poco a poco.
+  look(view) {
+    this.view = view;
+    this.now.spin += this.turn;
+    this.turn = 0;
+  }
+
   shut() {
     this.screen = null;
     this.camera.clearViewOffset();
@@ -68,7 +76,7 @@ export class Showcase {
     this.time += dt;
     const k = 1 - Math.exp(-EASE * dt);
     for (const [key, goal] of Object.entries(VIEWS[this.view])) this.now[key] = mix(this.now[key], goal, k);
-    const turn = this.turn + Math.sin(this.time * IDLE.SPEED) * IDLE.ANGLE;
+    const turn = this.turn + this.now.spin + Math.sin(this.time * IDLE.SPEED) * IDLE.ANGLE;
     this.meshes.forEach((m, i) => {
       const x = (i - (this.meshes.length - 1) / 2) * this.now.gap;
       m.update({ x, y: 0, z: SPOT_Z }, { x, z: SPOT_Z + 6 }, this.now.swing > 0.02 ? this.now.swing : 0);
