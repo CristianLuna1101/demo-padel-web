@@ -5,7 +5,7 @@ import { extname, join, normalize, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { validDeuce, validFormat } from '../src/game/Scoring.js';
-import { keepAwake } from './awake.js';
+import { keepAwake, visits } from './awake.js';
 import { Room, rooms } from './Room.js';
 import { answer, checkQueue, find, searching, stopFinding } from './Queue.js';
 import { send, LAG_MS } from './send.js';
@@ -134,7 +134,7 @@ async function serveStatic(req, res) {
   // /health lo usa Render; el juego pregunta a /estado (algunas extensiones bloquean /health).
   if (path === '/health' || path === '/estado') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
-    return res.end(JSON.stringify({ ok: true, rooms: rooms.size, searching: searching(), people: wss.clients.size, up: Math.round(process.uptime()) }));
+    return res.end(JSON.stringify({ ok: true, rooms: rooms.size, searching: searching(), people: wss.clients.size, up: Math.round(process.uptime()), visits }));
   }
   if (path === '/') path = '/index.html';
   const file = normalize(join(ROOT, path));

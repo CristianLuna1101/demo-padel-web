@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { isNight, keepAwake } from '../server/awake.js';
+import { isNight, keepAwake, visits as count } from '../server/awake.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -24,6 +24,7 @@ test('el servidor se visita a sí mismo, menos de madrugada', async () => {
   const timer = keepAwake(url, { every: 15, sleeping: () => night });
   await sleep(120);
   assert.ok(visits.length >= 2 && visits.every((u) => u === '/health'), visits.join());
+  assert.ok(count.ok >= 2 && count.failed === 0, JSON.stringify(count));
   night = true;
   await sleep(40);
   const before = visits.length;
@@ -35,6 +36,7 @@ test('el servidor se visita a sí mismo, menos de madrugada', async () => {
   await new Promise((r) => server.close(r));
   await sleep(60);
   clearInterval(timer);
+  assert.ok(count.failed >= 2, JSON.stringify(count));
 });
 
 test('fuera de Render no se visita', () => {
