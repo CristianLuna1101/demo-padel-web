@@ -293,10 +293,15 @@ const shownAim = () => (isMyServe() ? serveTarget(aim, serveBoxOf(player), 1) : 
 // Hasta entonces se puede seguir apuntando. serveHold dice qué se mantiene pulsado (ratón, tecla o botón táctil).
 let serveHold = null;
 let wasMyServe = false;
+// Lo que se ha pulsado con el punto ya acabado: si se mantiene hasta que toca sacar, da fuerza al saque.
+let serveEarly = null;
+const pointOver = () => ['POINT_OVER', 'FAULT'].includes(online ? online.view.match?.st : match.state);
 
 // Devuelve si la pulsación era para sacar (y entonces no prepara un golpe).
 function serveDown(source) {
-  if (appState !== 'playing' || !isMyServe()) return false;
+  if (appState !== 'playing') return false;
+  if (pointOver()) serveEarly = source;
+  if (!isMyServe()) return false;
   if (serveWaiting() && !serveHold) {
     serveHold = source;
     player.charge = 0;
@@ -310,6 +315,7 @@ function serveDown(source) {
 }
 
 function serveUp(source) {
+  if (serveEarly === source) serveEarly = null;
   if (serveHold !== source) return;
   serveHold = null;
   if (appState !== 'playing' || !serveWaiting()) return;
@@ -320,15 +326,17 @@ function serveUp(source) {
 function updateServe(dt) {
   const mine = isMyServe();
   if (mine) {
-    // Lo que se estuviera pulsando desde el punto anterior no cuenta.
+    // Lo que se estuviera pulsando desde antes de acabar el punto no cuenta.
     if (input.isCharging) {
       input.isCharging = false;
       player.charge = 0;
     }
+    if (serveWaiting() && !wasMyServe) serveHold ??= serveEarly;
     if (serveHold && serveWaiting()) player.charge = Math.min(1, player.charge + dt / SERVE_CHARGE_TIME);
     else if (serveWaiting() && !wasMyServe) player.charge = 0;
   } else if (wasMyServe) player.charge = 0;
   if (!serveWaiting()) serveHold = null;
+  if (!pointOver()) serveEarly = null;
   wasMyServe = mine;
 }
 
@@ -449,6 +457,7 @@ const touch = new TouchControls({
     chargeButton = -1;
   },
   onHitUp(fire) {
+    if (serveEarly === 'touch') serveEarly = null;
     if (serveHold === 'touch') {
       if (fire) return serveUp('touch');
       serveHold = null;
@@ -543,7 +552,7 @@ function setAppState(next) {
   if (isMenu(next)) confetti.stop();
   input.isCharging = false;
   input.releaseHit = false;
-  serveHold = null;
+  serveHold = serveEarly = null;
   player.charge = 0;
   if (orbitMode && next !== 'playing') toggleOrbit();
 }

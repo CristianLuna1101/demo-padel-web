@@ -16,8 +16,9 @@ export const DEUCE_RULES = {
 };
 
 // Duración y regla válidas, vengan del menú, de lo guardado en el navegador o de la red.
-export const validFormat = (v, fallback = 'best3') => (Object.hasOwn(FORMATS, v) ? v : fallback);
-export const validDeuce = (v, fallback = 'golden') => (Object.hasOwn(DEUCE_RULES, v) ? v : fallback);
+const has = (table, key) => typeof key === 'string' && Object.hasOwn(table, key);
+export const validFormat = (v, fallback = 'best3') => (has(FORMATS, v) ? v : fallback);
+export const validDeuce = (v, fallback = 'golden') => (has(DEUCE_RULES, v) ? v : fallback);
 
 const POINT_LABELS = ['0', '15', '30', '40'];
 const rival = (who) => (who === 'player' ? 'ai' : 'player');

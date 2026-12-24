@@ -35,11 +35,9 @@ export function watchOnline(button, { visible, searching }) {
     show();
   }
 
-  const timer = setInterval(() => {
+  setInterval(() => {
     if (!visible() || document.hidden) return;
     show();
-    if (!navigator.onLine) return;
-    if (fails >= MAX_FAILS) clearInterval(timer);
-    else if (performance.now() - askedAt > ASK_EVERY) ask();
+    if (navigator.onLine && fails < MAX_FAILS && performance.now() - askedAt > ASK_EVERY) ask();
   }, LOOK_EVERY);
 }

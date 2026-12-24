@@ -92,7 +92,7 @@ test('los niveles intermedios pasan por los tres de siempre y no se salen de ran
     for (const style of [{}, ...Object.values(RIVALS)]) {
       const s = skillAt(force, style);
       for (const [key, value] of Object.entries(s)) for (const v of [value].flat()) if (typeof v === 'number') assert.ok(Number.isFinite(v) && v >= 0, `${key} ${v}`);
-      assert.ok(s.speed < 1.15 && s.power <= 1 && s.servePower[1] <= 1 && s.errorChance > 0);
+      assert.ok(s.speed < 1.15 && s.power <= 1 && s.servePower[1] <= 1 && s.learns <= 1 && s.errorChance > 0);
     }
   }
   assert.ok(new AIController('medium', { force: 1.5 }).speed > new AIController('medium', { force: 1 }).speed);

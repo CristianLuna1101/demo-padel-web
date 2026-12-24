@@ -6,6 +6,7 @@ import { profile } from './Profile.js';
 // Pantallas del torneo: elegir copa y el cuadro, con el próximo rival. El torneo a medias se guarda en el navegador.
 const PLAY = ['Jugar los cuartos', 'Jugar la semifinal', 'Jugar la final'];
 const REACHED = ['', '¡A la semifinal!', '¡A la final!'];
+const QUIT_TIME = 3000;
 const LOST = ['Te quedas en cuartos de final', 'Te quedas en la semifinal', 'Se te escapa la final'];
 const TROPHY = '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="cup-fill" d="M8 4h8v6a4 4 0 0 1-8 0z"/><path d="M8 6H4.5v1A3.5 3.5 0 0 0 8 10.5M16 6h3.5v1a3.5 3.5 0 0 1-3.5 3.5M12 14v4M8.5 20h7M10 18h4"/></svg>';
 
@@ -64,13 +65,23 @@ export class TournamentScreens {
     this.start(this.current.cup, this.current.doubles);
   }
 
+  // Abandonar pide un segundo toque: así no se pierde un torneo sin querer.
   quit() {
+    if (!this.quitting) return this.#askQuit(true);
+    this.#askQuit(false);
     this.#save(null);
     this.openCups();
   }
 
+  #askQuit(on) {
+    clearTimeout(this.quitting);
+    this.quitting = on ? setTimeout(() => this.#askQuit(false), QUIT_TIME) : null;
+    $('cup-quit').textContent = on ? '¿Seguro?' : 'Abandonar';
+  }
+
   openBracket() {
     const t = this.current;
+    this.#askQuit(false);
     $('bracket-title').textContent = CUPS[t.cup].name;
     $('draw').replaceChildren(...ROUNDS.map((name, r) => {
       const col = element('div', 'round');
