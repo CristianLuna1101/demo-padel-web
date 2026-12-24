@@ -2,49 +2,72 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { COURT } from '../config/constants.js';
 
-// Iluminación de pabellón: 4 focos colgados del techo sobre las esquinas de la pista (sin sombras, solo la
-// luz principal de main.js las proyecta), luz de cielo/suelo y un entorno para que cristal y metal reflejen.
-const TOWER = { X: COURT.HALF_WIDTH + 1.1, Z: COURT.HALF_LENGTH - 2.5, HEIGHT: 10.2 };
-const SPOT = { COLOR: 0xfff1dc, INTENSITY: 52, ANGLE: 0.85, PENUMBRA: 0.6, DECAY: 1.1, DISTANCE: 35 };
-const HANGER = 1.2; // varilla desde la cercha hasta el foco
+// La luz de la pista: la principal, que es la única que da sombras; cuatro focos sobre las esquinas; la que llega de
+// todas partes, y un entorno para que cristal y metal reflejen. Cada sitio dice la suya (ver places/).
+const SPOT = { X: COURT.HALF_WIDTH + 1.1, Y: 10.2, Z: COURT.HALF_LENGTH - 2.5, COLOR: 0xfff1dc, ANGLE: 0.85, PENUMBRA: 0.6, DECAY: 1.1, DISTANCE: 35 };
 
 export class CourtLights {
-  build(scene, renderer) {
-    scene.add(new THREE.HemisphereLight(0xcfdcff, 0x23303f, 0.6));
-    scene.add(new THREE.AmbientLight(0xffffff, 0.12));
-
+  constructor(scene, renderer) {
+    this.scene = scene;
+    this.renderer = renderer;
     const pmrem = new THREE.PMREMGenerator(renderer);
     scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environmentIntensity = 0.35;
     pmrem.dispose();
+    this.around = new THREE.HemisphereLight();
+    this.all = new THREE.AmbientLight();
+    this.sun = this.#makeSun();
+    this.spots = [-1, 1].flatMap((sx) => [-1, 1].map((sz) => this.#makeSpot(sx, sz)));
+    scene.add(this.around, this.all, this.sun, this.sun.target, ...this.spots.flatMap((spot) => [spot, spot.target]));
+    for (const { target } of this.spots) target.updateMatrixWorld();
+  }
 
-    const poleMat = new THREE.MeshStandardMaterial({ color: 0x4a5058, metalness: 0.7, roughness: 0.4 });
-    const lampMat = new THREE.MeshStandardMaterial({ color: 0x222222, emissive: 0xfff3dd, emissiveIntensity: 2.2 });
-    const poleGeo = new THREE.CylinderGeometry(0.04, 0.04, HANGER, 6);
-    const headGeo = new THREE.BoxGeometry(0.9, 0.35, 0.12);
-    const group = new THREE.Group();
-    for (const sx of [-1, 1]) {
-      for (const sz of [-1, 1]) {
-        const x = sx * TOWER.X;
-        const z = sz * TOWER.Z;
-        const pole = new THREE.Mesh(poleGeo, poleMat);
-        pole.position.set(x, TOWER.HEIGHT + HANGER / 2, z);
-        const head = new THREE.Mesh(headGeo, lampMat);
-        head.position.set(x, TOWER.HEIGHT, z);
-        head.lookAt(0, 0, sz * 3);
-        group.add(pole, head);
-
-        const spot = new THREE.SpotLight(SPOT.COLOR, SPOT.INTENSITY, SPOT.DISTANCE, SPOT.ANGLE, SPOT.PENUMBRA, SPOT.DECAY);
-        spot.position.set(x, TOWER.HEIGHT, z);
-        spot.target.position.set(-sx * 1.5, 0, sz * 3);
-        group.add(spot, spot.target);
-      }
+  set({ exposure, background, reflections, around, sun, spots }) {
+    this.renderer.toneMappingExposure = exposure;
+    this.scene.background = new THREE.Color(background);
+    this.scene.environmentIntensity = reflections;
+    this.around.color.set(around.sky);
+    this.around.groundColor.set(around.ground);
+    this.around.intensity = around.power;
+    this.all.intensity = around.all;
+    this.sun.color.set(sun.color);
+    this.sun.intensity = sun.power;
+    this.from = sun.from;
+    for (const spot of this.spots) {
+      spot.intensity = spots;
+      spot.visible = spots > 0;
     }
-    group.traverse((o) => {
-      o.updateMatrix();
-      o.matrixAutoUpdate = false;
-    });
-    scene.add(group);
-    group.updateMatrixWorld(true);
+  }
+
+  // swapped: tras cambiar de lado, la luz viene de la otra punta.
+  turn(swapped) {
+    const [x, y, z] = this.from;
+    const sign = swapped ? -1 : 1;
+    this.sun.position.set(x * sign, y, z * sign);
+  }
+
+  #makeSun() {
+    const sun = new THREE.DirectionalLight();
+    sun.castShadow = true;
+    sun.shadow.bias = -0.0005;
+    sun.shadow.normalBias = 0.02;
+    sun.shadow.mapSize.set(1024, 1024);
+    // Las sombras se dibujan a lo largo de la pista, que si no en dos de las esquinas no habría, y llegan hasta donde se puede
+    // salir por la puerta.
+    const { camera } = sun.shadow;
+    camera.up.set(0, 0, -1);
+    camera.right = COURT.HALF_WIDTH + 4.5;
+    camera.left = -camera.right;
+    camera.top = COURT.HALF_LENGTH + 2;
+    camera.bottom = -camera.top;
+    camera.near = 1;
+    camera.far = 40;
+    return sun;
+  }
+
+  #makeSpot(sx, sz) {
+    const spot = new THREE.SpotLight(SPOT.COLOR, 0, SPOT.DISTANCE, SPOT.ANGLE, SPOT.PENUMBRA, SPOT.DECAY);
+    spot.position.set(sx * SPOT.X, SPOT.Y, sz * SPOT.Z);
+    spot.target.position.set(-sx * 1.5, 0, sz * 3);
+    return spot;
   }
 }

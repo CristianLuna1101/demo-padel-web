@@ -3,9 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Arena } from './scene/Arena.js';
 import { Practice3D } from './scene/Practice3D.js';
 import { Confetti } from './scene/Confetti.js';
-import { CourtLights } from './scene/CourtLights.js';
-import { COURT, PHYSICS, COLORS } from './config/constants.js';
-import { CourtBuilder } from './scene/CourtBuilder.js';
+import { PHYSICS } from './config/constants.js';
 import { BallMesh } from './scene/BallMesh.js';
 import { createBallState, stepBall, resetContacts } from './physics/PhysicsEngine.js';
 import { PlayerMesh } from './scene/PlayerMesh.js';
@@ -27,6 +25,7 @@ import { KITS, shirtColors } from './config/shirts.js';
 import { PHRASES } from './config/phrases.js';
 import { options, onOptionChange, rating, setOption, showSummary } from './ui/Menu.js';
 import { pair, profile } from './ui/Profile.js';
+import { CourtScreen } from './ui/CourtScreen.js';
 import { LookScreen } from './ui/LookScreen.js';
 import { TournamentScreens } from './ui/TournamentScreens.js';
 import { DuoScreen } from './ui/DuoScreen.js';
@@ -42,6 +41,7 @@ import { Challenges } from './game/Challenges.js';
 import { ChallengeScreen } from './ui/ChallengeScreen.js';
 import { LessonScreen } from './ui/LessonScreen.js';
 import { RoundTable } from './ui/RoundTable.js';
+import { MenuCamera } from './scene/MenuCamera.js';
 import { Showcase } from './scene/Showcase.js';
 import { Trophy } from './scene/Trophy.js';
 import { Controls, PAD, isMoveKey } from './input/Controls.js';
@@ -78,7 +78,6 @@ let helpTimer = 0;
 let helpPinned = false;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(COLORS.BACKGROUND);
 
 const camera = new THREE.PerspectiveCamera(CAMERA_FOV, window.innerWidth / window.innerHeight, 0.1, 200);
 camera.position.set(CAMERA_POS.x, CAMERA_POS.y, CAMERA_POS.z);
@@ -92,7 +91,6 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.95;
 document.body.appendChild(renderer.domElement);
 
 // Efectos y sonidos de impactos. Effekseer se descarga cuando la página ya está lista; con todo descargado se guarda
@@ -105,29 +103,10 @@ function renderFrame() {
   impacts.draw();
 }
 
-// Pabellón de noche: focos en torres, luz de cielo y suelo, y reflejos suaves para cristal y metal.
-new CourtLights().build(scene, renderer);
-
-const SUN_POS = { x: 6, y: 14, z: 8 };
-const sun = new THREE.DirectionalLight(0xfff4e5, 2.0);
-sun.position.set(SUN_POS.x, SUN_POS.y, SUN_POS.z);
-sun.castShadow = true;
-sun.shadow.bias = -0.0005;
-sun.shadow.normalBias = 0.02;
-sun.shadow.mapSize.set(1024, 1024);
-const sc = sun.shadow.camera;
-sc.left = -COURT.HALF_WIDTH - 1;
-sc.right = COURT.HALF_WIDTH + 1;
-sc.top = COURT.HALF_LENGTH + 1;
-sc.bottom = -COURT.HALF_LENGTH - 1;
-sc.near = 1;
-sc.far = 40;
-scene.add(sun);
-scene.add(sun.target);
-
-new CourtBuilder().build(scene);
-const arena = new Arena();
-arena.build(scene);
+// La pista, el sitio donde está y su luz: los que se hayan elegido en su pantalla.
+const arena = new Arena(scene, renderer);
+const courtScreen = new CourtScreen({ onChange: (court) => arena.set(court) });
+arena.set(courtScreen.court);
 const practice3D = new Practice3D(scene);
 const confetti = new Confetti(scene);
 
@@ -521,6 +500,7 @@ const screens = {
   setup: document.getElementById('setup'),
   look: document.getElementById('look'),
   duo: document.getElementById('duo'),
+  court: document.getElementById('court'),
   cups: document.getElementById('cups'),
   goals: document.getElementById('goals'),
   bracket: document.getElementById('bracket'),
@@ -534,13 +514,14 @@ const screens = {
   over: document.getElementById('over'),
 };
 // Pantallas que se abren desde el menú y vuelven a él.
-const SUBMENUS = new Set(['setup', 'duo', 'look', 'cups', 'goals', 'bracket', 'drills', 'welcome', 'ready']);
+const SUBMENUS = new Set(['setup', 'duo', 'look', 'court', 'cups', 'goals', 'bracket', 'drills', 'welcome', 'ready']);
 const isMenu = (state) => state === 'menu' || state === 'online' || SUBMENUS.has(state);
 let appState = 'menu';
 
 function setAppState(next) {
   if (next !== 'replay') replays.cancel();
   if (appState === 'look') lookScreen.drop();
+  if (appState === 'court') resetView();
   appState = next;
   document.activeElement?.blur();
   if (showcase.active) closeShowcase();
@@ -552,8 +533,11 @@ function setAppState(next) {
   controls.reset();
   touch.reset();
   if (next === 'playing') touch.enterFullscreen();
-  impacts.crowd.setActive(['playing', 'over', 'replay'].includes(next) && !(match instanceof Practice));
+  const onCourt = ['playing', 'over', 'replay'].includes(next);
+  impacts.crowd.setActive(onCourt && !(match instanceof Practice));
+  impacts.sea.setActive(onCourt && courtScreen.court.place === 'beach');
   if (isMenu(next) || next === 'replay') confetti.stop();
+  if (isMenu(next)) arena.turn(false);
   player.charge = 0;
   if (controls.duo && partner) partner.charge = 0;
   if (orbitMode && next !== 'playing') toggleOrbit();
@@ -571,7 +555,7 @@ function closeShowcase() {
   trophy.remove();
   screens.over.classList.remove('side');
   for (const m of showcase.meshes) m.react(null, 0);
-  fitCamera();
+  resetView();
   ballMesh.mesh.visible = true;
   showOfflineMeshes();
   updateOfflineMeshes();
@@ -933,6 +917,7 @@ export const ACTIONS = {
   look: () => openLook(),
   mateLook: () => openLook({ who: pair, back: 'duo' }),
   lookDone: () => ACTIONS[lookBack](),
+  court: () => setAppState('court'),
   goals: () => {
     setAppState('goals');
     goals.open();
@@ -1242,8 +1227,7 @@ function onlineFrame(dt, now) {
   if (m) {
     updateOnlineHud(m);
     checkOnlinePoint(m);
-    const sign = m.ends ? -1 : 1;
-    sun.position.set(SUN_POS.x * sign, SUN_POS.y, SUN_POS.z * sign);
+    arena.turn(m.ends);
     if (m.st === 'MATCH_OVER' && m.tm >= MATCH_OVER_DELAY && appState !== 'over' && appState !== 'replay') showOnlineOver(m);
   }
   if (replays.active) {
@@ -1276,29 +1260,28 @@ const joinParam = new URLSearchParams(location.search).get('sala');
 if (joinParam) lobby.open(joinParam.toUpperCase().slice(0, 4));
 else if (!lobby.resume() && new URLSearchParams(location.search).has('online')) lobby.open();
 
-function applyEnds() {
-  const sign = match.endsSwapped ? -1 : 1;
-  sun.position.set(SUN_POS.x * sign, SUN_POS.y, SUN_POS.z * sign);
-}
-
-const MENU_ORBIT_SPEED = 0.08;
-let menuAngle = 0;
+const menuCamera = new MenuCamera(camera, (aspect) => fovFor(CAMERA_FOV, aspect));
 
 function updateMenuCamera(dt) {
-  menuAngle += dt * MENU_ORBIT_SPEED;
   setFov(CAMERA_FOV);
-  camera.position.set(Math.sin(menuAngle) * 17, 8, Math.cos(menuAngle) * 17);
+  menuCamera.update(dt, appState === 'court' ? screens.court : null);
   camLook.set(0, 0.5, 0);
-  camera.lookAt(camLook);
 }
 
 // En ventanas estrechas se abre el FOV vertical para no perder los laterales de la pista.
+function fovFor(fov, aspect) {
+  const halfTan = Math.tan(THREE.MathUtils.degToRad(fov / 2)) * Math.max(1, MIN_ASPECT / aspect);
+  return THREE.MathUtils.radToDeg(2 * Math.atan(halfTan));
+}
 function fitCamera() {
-  const aspect = window.innerWidth / window.innerHeight;
-  const halfTan = Math.tan(THREE.MathUtils.degToRad(viewFov / 2)) * Math.max(1, MIN_ASPECT / aspect);
-  camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(halfTan));
-  camera.aspect = aspect;
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.fov = fovFor(viewFov, camera.aspect);
   camera.updateProjectionMatrix();
+}
+// Deja la cámara como estaba, después de una pantalla que la mueve para dejar sitio a su panel.
+function resetView() {
+  camera.clearViewOffset();
+  fitCamera();
 }
 function setFov(fov) {
   if (fov === viewFov) return;
@@ -1415,7 +1398,7 @@ function loop(now) {
   if (match.serveInPlay && !serveFx) hitFx(ball.pos, speedOf(ball.vel), 'serve');
   serveFx = match.serveInPlay;
   impacts.update(dt);
-  applyEnds();
+  arena.turn(match.endsSwapped);
   updateHud();
   checkPoint();
   if (practising()) {
@@ -1444,4 +1427,7 @@ function loop(now) {
   if (clip) showReplay(clip, 'Repetición', () => (away || touch.portrait ? pause() : setAppState('playing')));
 }
 
+// En los menús, el partido está a punto de empezar.
+updateOfflineMeshes();
+ballMesh.update(ball.pos);
 requestAnimationFrame(loop);

@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { COLORS } from '../config/constants.js';
 
 const VISUAL_RADIUS = 0.08;
+// Un borde oscuro, para que destaque también contra la arena o el cielo.
+const EDGE = { SIZE: 1.3, COLOR: 0x1d2a08, OPACITY: 0.6 };
 
 // Estela fina detrás de la bola tras cada golpe: una cinta que mira a la cámara, más estrecha y
 // transparente hacia la cola, que se apaga sola en menos de un segundo.
@@ -28,6 +30,10 @@ export class BallMesh {
       })
     );
     this.mesh.castShadow = true;
+    this.mesh.add(new THREE.Mesh(
+      new THREE.SphereGeometry(VISUAL_RADIUS * EDGE.SIZE, 20, 14),
+      new THREE.MeshBasicMaterial({ color: EDGE.COLOR, side: THREE.BackSide, transparent: true, opacity: EDGE.OPACITY, depthWrite: false })
+    ));
     scene.add(this.mesh);
 
     this.camera = camera;

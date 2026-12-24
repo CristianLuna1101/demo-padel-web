@@ -1,30 +1,14 @@
 import * as THREE from 'three';
 import { COURT, COLORS } from '../config/constants.js';
+import { texture, uvMeters } from './textures.js';
 
-const GROUND_COLOR = 0x8a8f94;
-// Texturas propias (tools/texturas/generar_texturas.py). Se cargan en segundo plano: la pista sale al momento con su color.
-const TEX_URL = new URL('../../assets/texturas/', import.meta.url).href;
-const loader = new THREE.TextureLoader();
-const ANISOTROPY = 4;
-function texture(name, { repeat = [1, 1], color = false } = {}) {
-  const t = loader.load(`${TEX_URL}${name}`);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(repeat[0], repeat[1]);
-  t.anisotropy = ANISOTROPY;
-  if (color) t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-// UV en metros: una sola textura repetida sirve para paños de cualquier tamaño.
-function uvMeters(geo, w, h, tile) {
-  const uv = geo.attributes.uv;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) * w) / tile, (uv.getY(i) * h) / tile);
-  return geo;
-}
+// Lo clara que es la textura del césped: es gris y se tiñe del color elegido.
+const TURF_LIGHT = 0.5;
 const FENCE_TILE = 0.2;
 const NET_TILE = 0.18;
 
 export class CourtBuilder {
-  build(scene) {
+  constructor(scene) {
     const court = new THREE.Group();
     court.name = 'court';
 
@@ -40,28 +24,22 @@ export class CourtBuilder {
     });
     scene.add(court);
     court.updateMatrixWorld(true);
-    return court;
+  }
+
+  // Color del suelo.
+  paint(color) {
+    this.turf.color.set(color).multiplyScalar(TURF_LIGHT ** -2.2);
   }
 
   #buildFloor(group) {
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(60, 60),
-      new THREE.MeshStandardMaterial({ color: GROUND_COLOR, map: texture('hormigon.jpg', { repeat: [15, 15], color: true }), roughness: 0.95, metalness: 0 })
-    );
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.y = -0.02;
-    group.add(ground);
-
-    const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(COURT.WIDTH, COURT.LENGTH),
-      new THREE.MeshStandardMaterial({
-        map: texture('cesped.jpg', { repeat: [5, 10], color: true }),
-        normalMap: texture('cesped_normal.jpg', { repeat: [5, 10] }),
-        normalScale: new THREE.Vector2(0.45, 0.45),
-        roughness: 0.92,
-        metalness: 0,
-      })
-    );
+    this.turf = new THREE.MeshStandardMaterial({
+      map: texture('cesped.jpg?v=2', { repeat: [5, 10], color: true }),
+      normalMap: texture('cesped_normal.jpg', { repeat: [5, 10] }),
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughness: 0.92,
+      metalness: 0,
+    });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(COURT.WIDTH, COURT.LENGTH), this.turf);
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     group.add(floor);

@@ -1,4 +1,5 @@
 import { CrowdSounds } from './CrowdSounds.js';
+import { SeaSounds } from './SeaSounds.js';
 
 // Sonidos de pala, bote, cristal, reja y red sintetizados con Web Audio: no hay archivos que descargar.
 const STORAGE_KEY = 'padel.sonido';
@@ -10,6 +11,7 @@ export class ImpactSounds {
     this.muted = localStorage.getItem(STORAGE_KEY) === 'off';
     this.last = {};
     this.crowd = new CrowdSounds();
+    this.sea = new SeaSounds();
   }
 
   // Los navegadores solo dejan sonar audio después de un clic o una tecla.
@@ -27,6 +29,7 @@ export class ImpactSounds {
       const d = this.noise.getChannelData(0);
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
       this.crowd.start(this.ctx, this.master, this.noise);
+      this.sea.start(this.ctx, this.master);
     }
     if (this.ctx.state === 'suspended') this.ctx.resume();
   }

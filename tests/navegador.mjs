@@ -1,5 +1,5 @@
-// Prueba en un navegador de verdad: el juego carga, se cambia de aspecto, se practica, se juega contra la IA (también dos
-// personas) y un torneo, se maneja con un mando, se entra en una sala online y se abre sin conexión.
+// Prueba en un navegador de verdad: el juego carga, se cambia de aspecto y de pista, se practica, se juega contra la IA
+// (también dos personas) y un torneo, se maneja con un mando, se entra en una sala online y se abre sin conexión.
 // Necesita Chrome y playwright-core, que no forman parte del proyecto:
 //   npm install --no-save playwright-core
 //   npm run test:navegador
@@ -94,6 +94,15 @@ try {
   await page.click('#look-random');
   await page.click('#look [data-action="lookDone"]');
   await shows(page, 'name-summary', '^Ana$');
+
+  step('Pista: jugar en la playa y con el suelo de tierra');
+  await page.click('[data-action="court"]');
+  assert.equal(await page.locator('#court-places button').count(), 3);
+  await page.click('#court-places [value="beach"]');
+  await page.click('#court-floors [value="clay"]');
+  await shows(page, 'court-floor', '^Suelo: tierra$');
+  await page.click('#court [data-action="menu"]');
+  await shows(page, 'court-summary', '^Playa · tierra$');
 
   step('Retos: el premio se prueba, pero todavía no se puede llevar');
   await page.click('[data-action="goals"]');
@@ -198,6 +207,7 @@ try {
   server.kill();
   await page.reload();
   await page.waitForSelector('#boot', { state: 'hidden' });
+  await shows(page, 'court-summary', '^Playa · tierra$');
   await page.click('[data-action="start"]');
   await playing(page);
 

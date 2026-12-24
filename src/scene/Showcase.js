@@ -1,3 +1,5 @@
+import { freeSpace } from './MenuCamera.js';
+
 // Escaparate: uno o dos jugadores de frente junto al panel de la pantalla, con la pista detrás. Sirve para elegir
 // tu aspecto, para presentar a los rivales del torneo y para levantar la copa. Se giran arrastrando.
 const SPOT_Z = 2.6;
@@ -58,7 +60,6 @@ export class Showcase {
 
   shut() {
     this.screen = null;
-    this.camera.clearViewOffset();
   }
 
   #listen(screen) {
@@ -86,13 +87,10 @@ export class Showcase {
     this.#frame();
   }
 
-  // Encaja a los jugadores en el hueco que deja el panel: a su izquierda o, en vertical, encima.
+  // Encaja a los jugadores en el hueco que deja el panel.
   #frame() {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    const panel = this.screen.querySelector('.panel').getBoundingClientRect();
-    const beside = panel.left > w * 0.25;
-    const free = beside ? { x: panel.left / 2, y: h / 2, w: panel.left, h } : { x: w / 2, y: panel.top / 2, w, h: Math.max(80, panel.top) };
+    const [w, h] = [window.innerWidth, window.innerHeight];
+    const free = freeSpace(this.screen);
     const width = (WIDTH + (this.meshes.length - 1) * this.now.gap) * (this.now.height / VIEWS.body.height);
     const metres = h / Math.min(free.h / this.now.height, free.w / width);
     const fov = Math.min(FOV.MAX, Math.max(FOV.MIN, (Math.atan(metres / 2 / MAX_DISTANCE) * 360) / Math.PI));

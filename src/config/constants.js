@@ -65,8 +65,6 @@ export const PLAYER = {
 };
 
 export const COLORS = {
-  BACKGROUND: 0x0d1117,
-  FLOOR: 0x1f5fa8,
   LINE: 0xffffff,
   NET: 0x111111,
   NET_TAPE: 0xffffff,

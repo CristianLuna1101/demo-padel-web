@@ -45,7 +45,9 @@ def save_jpg(arr, name, q=82):
     Image.fromarray(arr).save(OUT / name, quality=q, optimize=True)
 
 
-# ---------- Césped artificial azul con arena ----------
+# ---------- Césped artificial con arena ----------
+# En gris: el juego lo tiñe del color de suelo elegido. LIGHT es TURF_LIGHT en src/scene/CourtBuilder.js.
+LIGHT = 0.5
 S = 512
 base = tile_noise(S, 4, 5)
 # Fibras: ruido de alta frecuencia estirado en una dirección (las hebras del césped peinadas).
@@ -55,12 +57,9 @@ fib = np.asarray(fib_img, np.float32) / 255
 fib = (fib + np.roll(fib, 1, 0) + np.roll(fib, 2, 0) + np.roll(fib, 3, 0)) / 4
 sand = (rng.random((S, S)) > 0.985).astype(np.float32)
 sand = np.maximum(sand, np.roll(sand, 1, 1) * 0.6)
-blue = np.array([22, 78, 160], np.float32) / 255
 light = 0.82 + 0.22 * (base - 0.5) * 2 * 0.6 + 0.16 * (fib - 0.5)
-col = blue[None, None, :] * light[..., None]
-sand_col = np.array([0.72, 0.66, 0.55], np.float32)
-col = col * (1 - sand[..., None] * 0.55) + sand_col * sand[..., None] * 0.55
-save_jpg((np.clip(col, 0, 1) * 255).astype(np.uint8), 'cesped.jpg')
+turf = light * LIGHT * (1 + sand * 0.9)
+save_jpg((np.clip(turf, 0, 1) * 255).astype(np.uint8), 'cesped.jpg')
 save_jpg(normal_map(fib * 0.7 + base * 0.3, 2.2), 'cesped_normal.jpg', 78)
 
 # ---------- Suelo exterior (hormigón oscuro) ----------

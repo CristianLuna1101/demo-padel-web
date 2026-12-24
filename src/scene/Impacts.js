@@ -46,6 +46,10 @@ export class Impacts {
     return this.sounds.crowd;
   }
 
+  get sea() {
+    return this.sounds.sea;
+  }
+
   chime() {
     this.sounds.play('diana', 0.6, 0, 4);
   }
