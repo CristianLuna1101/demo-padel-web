@@ -124,6 +124,15 @@
     .panel .swatches button { width: 32px; height: 32px; padding: 0; background: var(--color); border: 2px solid rgba(255, 255, 255, 0.25); border-radius: 50%; }
     .panel .swatches button.selected { background: var(--color); border-color: #fff; box-shadow: 0 0 0 2px #2563eb; }
     .off { opacity: 0.35; }
+    /* Repetición de un punto: a pantalla completa, y se salta tocando donde sea. */
+    #replay { background: none; cursor: pointer; }
+    #replay::before { content: ''; position: absolute; inset: 0; background: #0d1117; opacity: 0; animation: replay-in 0.45s ease-out; }
+    @keyframes replay-in { from { opacity: 1; } }
+    .replay-tag, .replay-skip { position: absolute; background: rgba(13, 17, 23, 0.72); border-radius: 8px; }
+    .replay-tag { top: calc(env(safe-area-inset-top) + 14px); left: calc(env(safe-area-inset-left) + 14px); padding: 7px 14px 7px 32px; font-size: 16px; font-weight: 700; letter-spacing: 0.04em; }
+    .replay-tag::before { content: ''; position: absolute; left: 13px; top: 50%; width: 10px; height: 10px; margin-top: -5px; background: #ff4650; border-radius: 50%; animation: waiting 0.7s ease-in-out infinite alternate; }
+    .replay-skip { top: calc(env(safe-area-inset-top) + 14px); right: calc(env(safe-area-inset-right) + 14px); padding: 7px 14px; font-size: 13px; opacity: 0.85; }
+    @media (max-width: 420px) { .replay-skip { top: auto; bottom: calc(env(safe-area-inset-bottom) + 14px); } }
     .panel .dorsal { align-items: center; margin-bottom: 10px; }
     .panel .dorsal button { width: 44px; height: 44px; padding: 0; font-size: 22px; line-height: 1; touch-action: manipulation; }
     .panel .dorsal input { font: inherit; width: 2.6ch; padding: 4px 6px; font-size: 32px; font-weight: 800; letter-spacing: normal; text-align: center; color: #fff; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 8px; }
@@ -427,6 +436,11 @@
       .team h2 { margin: 0 0 2px; }
       .team li { padding: 1px 0; }
       .room-go { margin-top: 5px; }
+      #over-detail { display: none; }
+      #over-sets { font-size: 20px; word-spacing: 4px; white-space: nowrap; }
+      .over-panel .stack { margin-top: 6px; gap: 5px; }
+      .over-panel .stack button { padding: 6px 12px; }
+      #over-chat { margin-top: 8px; }
     }
   </style>
   <link rel="preload" href="assets/modelos/jugador.glb?v=4" as="fetch" type="model/gltf-binary" crossorigin>
@@ -493,6 +507,9 @@
   <link rel="modulepreload" href="src/ui/MatchSummary.js">
   <link rel="modulepreload" href="src/game/ShotAssist.js">
   <link rel="modulepreload" href="src/scene/ShotMarker.js">
+  <link rel="modulepreload" href="src/scene/Replays.js">
+  <link rel="modulepreload" href="src/game/PointTape.js">
+  <link rel="modulepreload" href="src/scene/Replay.js">
   <link rel="modulepreload" href="src/scene/Showcase.js">
   <link rel="modulepreload" href="src/scene/Trophy.js">
   <link rel="modulepreload" href="src/input/TouchControls.js">
@@ -735,6 +752,7 @@
           <button class="selected" data-action="resume">Reanudar</button>
           <button data-action="sound" id="sound-btn"></button>
           <button data-action="chat" id="pause-chat" hidden></button>
+          <button data-action="replays" id="pause-replays"></button>
           <button data-action="restart" id="pause-restart">Reiniciar partido</button>
           <button data-action="drills" id="pause-drills">Cambiar de ejercicio</button>
           <button data-action="menu">Salir al menú</button>
@@ -753,6 +771,10 @@
         </div>
       </div>
     </div>
+    <div class="screen" id="replay" hidden>
+      <div class="replay-tag" id="replay-title"></div>
+      <div class="replay-skip"><span class="desk">Haz clic o pulsa una tecla para seguir</span><span class="touch-only">Toca para seguir</span></div>
+    </div>
     <div class="screen" id="over" hidden>
       <div class="panel over-panel">
         <div class="bubble" id="over-say" role="status" hidden></div>
@@ -767,6 +789,7 @@
           <button class="selected" data-action="rematch" id="rematch">Revancha</button>
           <button data-action="harder" id="harder"></button>
           <button data-action="findAgain" id="find-again" hidden>Buscar otro rival</button>
+          <button data-action="bestPoint" id="best-point" hidden>Ver el mejor punto</button>
           <button data-action="menu">Menú principal</button>
         </div>
         <div class="row" id="over-chat" hidden></div>

@@ -57,7 +57,8 @@ export class MatchManager {
     this.serveInPlay = false;
     this.serveTouchedTape = false;
     this.lastHitter = null;
-    // Cómo ha acabado el último punto: { winner, kind, type, rally }. Lo usan el público y las celebraciones.
+    // Cómo ha acabado el último punto: { winner, kind, type, rally, out }, con out si la bola se ha ido de la pista tras
+    // botar (por 3 o por 4). Lo usan el público, las celebraciones y las repeticiones.
     this.lastPoint = null;
   }
 
@@ -297,7 +298,7 @@ export class MatchManager {
     }
     const res = this.score.pointWon(winner);
     this.stats.point(winner, kind);
-    this.lastPoint = { winner, kind, type: res.type, rally: this.stats.rally };
+    this.lastPoint = { winner, kind, type: res.type, rally: this.stats.rally, out: reason.startsWith('¡Por') };
     const labels = {
       point: `Punto ${this.names[winner]}`,
       game: `Juego ${this.names[winner]}`,

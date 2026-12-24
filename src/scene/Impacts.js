@@ -22,6 +22,8 @@ export class Impacts {
     this.camera = camera;
     this.effects = new ImpactEffects(renderer);
     this.sounds = new ImpactSounds();
+    // Se avisa de cada golpe y de cada choque: (kind, pos, speed, shotType), con kind 'hit' en los golpes.
+    this.onImpact = null;
   }
 
   load() {
@@ -66,6 +68,7 @@ export class Impacts {
   }
 
   hit(pos, speed, shotType = 'flat') {
+    this.onImpact?.('hit', pos, speed, shotType);
     const power = Math.min(1, speed / SPEED_REF);
     this.#fx('golpe', pos, STRONG.has(shotType) ? FX.fuerte : FX.golpe);
     this.#sound('golpe', pos, STRONG.has(shotType) ? 1 : power);
@@ -73,6 +76,7 @@ export class Impacts {
 
   // kind: 'floor' | 'glass' | 'fence' | 'net' | 'tape' (eventos de stepBall), en la posición de la bola.
   at(kind, pos, speed) {
+    this.onImpact?.(kind, pos, speed);
     const power = Math.min(1, speed / SPEED_REF);
     if (kind === 'floor') {
       if (speed < 1.2) return;

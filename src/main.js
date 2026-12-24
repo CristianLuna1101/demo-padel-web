@@ -33,6 +33,7 @@ import { saveCopy } from './ui/Offline.js';
 import { renderSummary } from './ui/MatchSummary.js';
 import { predictPlayerHit, StablePrediction } from './game/ShotAssist.js';
 import { ShotMarker } from './scene/ShotMarker.js';
+import { Replays } from './scene/Replays.js';
 import { Showcase } from './scene/Showcase.js';
 import { Trophy } from './scene/Trophy.js';
 import { REMATE_CHARGE, KILL } from './game/ShotPlanner.js';
@@ -128,6 +129,7 @@ const hitFx = (pos, speed, shot) => {
   ballMesh.kickTrail(speed);
 };
 ballMesh.update(ball.pos);
+const replays = new Replays({ camera, getFov: () => viewFov, setFov, ballMesh, impacts });
 
 await PlayerMesh.preload();
 let player = new Player();
@@ -404,6 +406,7 @@ function readMovement() {
 window.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement) return;
   if (MOVE_KEYS[e.code] || e.code === 'Space' || e.code === 'F1') e.preventDefault();
+  if (appState === 'replay' && e.code !== 'KeyM') return e.repeat || replays.skip();
   keys.add(e.code);
   if (e.repeat) return;
   if (e.code === 'Escape' && SUBMENUS.has(appState)) return ACTIONS.menu();
@@ -422,15 +425,19 @@ window.addEventListener('keyup', (e) => {
   keys.delete(e.code);
   if (e.code === 'Space') serveUp('key');
 });
-// Al cambiar de pestaña o de ventana el partido se pausa solo.
+// Al cambiar de pestaña o de ventana el partido se pausa solo. Si pilla en una repetición, al acabar esta.
+let away = false;
 function autoPause() {
-  if (appState === 'playing') return setAppState('paused');
+  away = true;
+  if (appState === 'playing') return pause();
   keys.clear();
   touch.reset();
 }
 window.addEventListener('blur', autoPause);
+window.addEventListener('focus', () => (away = false));
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) autoPause();
+  else away = false;
 });
 
 const raycaster = new THREE.Raycaster();
@@ -553,6 +560,7 @@ const screens = {
   online: document.getElementById('online'),
   paused: document.getElementById('pause'),
   waiting: document.getElementById('wait'),
+  replay: document.getElementById('replay'),
   over: document.getElementById('over'),
 };
 // Pantallas que se abren desde el menú y vuelven a él.
@@ -561,19 +569,20 @@ const isMenu = (state) => state === 'menu' || state === 'online' || SUBMENUS.has
 let appState = 'menu';
 
 function setAppState(next) {
+  if (next !== 'replay') replays.cancel();
   appState = next;
   document.activeElement?.blur();
   if (showcase.active) closeShowcase();
   for (const [name, el] of Object.entries(screens)) el.hidden = name !== next;
-  document.getElementById('hud').classList.toggle('in-menu', isMenu(next));
+  document.getElementById('hud').classList.toggle('in-menu', isMenu(next) || next === 'replay');
   document.getElementById('hud').classList.toggle('in-over', next === 'over');
   document.getElementById('hud').classList.toggle('playing', next === 'playing');
   updateHelp();
   keys.clear();
   touch.reset();
   if (next === 'playing') touch.enterFullscreen();
-  impacts.crowd.setActive((next === 'playing' || next === 'over') && !(match instanceof Practice));
-  if (isMenu(next)) confetti.stop();
+  impacts.crowd.setActive(['playing', 'over', 'replay'].includes(next) && !(match instanceof Practice));
+  if (isMenu(next) || next === 'replay') confetti.stop();
   input.isCharging = false;
   input.releaseHit = false;
   serveHold = serveEarly = null;
@@ -689,6 +698,7 @@ function startPractice(drill) {
 function beginOffline() {
   document.getElementById('hud').classList.toggle('practice', practising());
   confetti.stop();
+  replays.reset();
   lastPoint = null;
   match.prepareServe(ball, teams);
   prediction = NO_PREDICTION;
@@ -740,12 +750,18 @@ function updateHelp() {
   document.getElementById('controls').classList.toggle('hidden', !show);
 }
 
-function togglePause() {
+// Menú de pausa, con los botones que tocan en este partido.
+function pause() {
   document.getElementById('pause-online').hidden = document.getElementById('pause-chat').hidden = !online;
   document.getElementById('pause-restart').hidden = !!online || !!cupMatch || practising();
   document.getElementById('pause-cup').hidden = !!online || !cupMatch;
   document.getElementById('pause-drills').hidden = !practising();
-  if (appState === 'playing') setAppState('paused');
+  document.getElementById('pause-replays').hidden = !!online || practising();
+  setAppState('paused');
+}
+
+function togglePause() {
+  if (appState === 'playing') pause();
   else if (appState === 'paused') setAppState('playing');
 }
 
@@ -756,6 +772,18 @@ function toggleSound() {
   return (soundBtn.textContent = soundLabel());
 }
 soundBtn.textContent = soundLabel();
+
+// Vuelve a jugar un punto grabado y, al acabar o al tocar para saltarlo, sigue con lo que estaba.
+function showReplay(clip, title, after) {
+  document.getElementById('replay-title').textContent = title;
+  setAppState('replay');
+  replays.play(clip, after);
+}
+// Con el clic entero y no al pulsar: si no, el mismo toque llegaría a los botones de la pantalla que viene detrás.
+screens.replay.addEventListener('click', () => replays.skip());
+const replaysBtn = document.getElementById('pause-replays');
+const replaysLabel = () => (replaysBtn.textContent = `Repeticiones: ${replays.auto ? 'sí' : 'no'}`);
+replaysLabel();
 
 const rulesText = (sc) => `${FORMATS[sc.format]?.long ?? 'Al mejor de 3 sets'} · ${DEUCE_RULES[sc.deuce]?.label ?? 'Punto de oro'}`;
 
@@ -792,8 +820,18 @@ function showMatchOver() {
   showStats(match.stats);
   offerHarder(won && !cupMatch);
   document.getElementById('find-again').hidden = true;
-  setAppState('over');
-  if (end.champion) liftCup(end.color);
+  showOver(() => end.champion && liftCup(end.color));
+}
+
+// Pantalla final, con el mejor punto para volver a verlo. dress: lo que lleva además (la copa del que gana un torneo).
+let openOver = null;
+function showOver(dress = () => {}) {
+  openOver = () => {
+    setAppState('over');
+    dress();
+  };
+  document.getElementById('best-point').hidden = !replays.best;
+  openOver();
 }
 
 // Has ganado un torneo: tu jugador (y tu pareja) levanta la copa entre confeti.
@@ -820,6 +858,11 @@ export const ACTIONS = {
   restart: startMatch,
   rematch: () => (online ? requestRematch() : cupMatch ? cups.next() : startMatch()),
   harder: playHarder,
+  bestPoint: () => showReplay(replays.best, 'El mejor punto', openOver),
+  replays: () => {
+    replays.toggle();
+    replaysLabel();
+  },
   menu: () => {
     if (online) leaveOnline();
     setAppState('menu');
@@ -929,6 +972,7 @@ function beginOnlineMatch(seat, net, msg) {
   document.getElementById('hud').classList.remove('practice');
   practice3D.hide();
   confetti.stop();
+  replays.reset();
   prediction = NO_PREDICTION;
   shotLabelTimer = 0;
   helpTimer = msg.back ? 0 : HELP_TIME;
@@ -1012,7 +1056,7 @@ function showOnlineOver(m) {
   showStats(m.stats);
   offerHarder(false);
   document.getElementById('find-again').hidden = !lobby.room?.quick;
-  setAppState('over');
+  showOver();
 }
 
 // Aplausos y gestos cuando el servidor dice que ha acabado el punto.
@@ -1079,7 +1123,11 @@ function onlineFrame(dt, now) {
     checkOnlinePoint(m);
     const sign = m.ends ? -1 : 1;
     sun.position.set(SUN_POS.x * sign, SUN_POS.y, SUN_POS.z * sign);
-    if (m.st === 'MATCH_OVER' && m.tm >= MATCH_OVER_DELAY && appState !== 'over') showOnlineOver(m);
+    if (m.st === 'MATCH_OVER' && m.tm >= MATCH_OVER_DELAY && appState !== 'over' && appState !== 'replay') showOnlineOver(m);
+  }
+  if (replays.active) {
+    replays.update(dt);
+    return renderFrame();
   }
   ballMesh.update(v.ballDisplay, dt);
 
@@ -1092,8 +1140,10 @@ function onlineFrame(dt, now) {
   shotMarker.update(prediction);
 
   const swingProgress = player.swingTimer > 0 ? 1 - player.swingTimer / SWING_TIME : 0;
-  seatMeshes[online.seat].update(v.meDisplay, shownAim(), swingProgress, player.charge, player.shotSide, player.shotType);
-  for (const r of v.others) seatMeshes[r.seat].update(r.pos, r.aim, r.swing > 0 ? 1 - r.swing / SWING_TIME : 0, r.charge, r.side, r.type);
+  replays.pose(seatMeshes[online.seat], v.meDisplay, shownAim(), swingProgress, player.charge, player.shotSide, player.shotType);
+  for (const r of v.others) replays.pose(seatMeshes[r.seat], r.pos, r.aim, r.swing > 0 ? 1 - r.swing / SWING_TIME : 0, r.charge, r.side, r.type);
+  // Online no se para el juego para repetir un punto: el mejor se puede ver al acabar.
+  if (m) replays.track(dt, v.ballDisplay, m.st, m.last);
   tags.place(overHead);
 
   if (orbitMode) controls.update(dt);
@@ -1144,12 +1194,12 @@ let last = performance.now();
 const midpoint = (a, b) => ({ x: (a.x + b.x) / 2, y: 0, z: (a.z + b.z) / 2 });
 
 function updateBotMesh(mesh, bot) {
-  mesh.update(bot.pos, bot.aimPos, bot.swingTimer > 0 ? 1 - bot.swingTimer / SWING_TIME : 0, 0, bot.shotSide, bot.shotType);
+  replays.pose(mesh, bot.pos, bot.aimPos, bot.swingTimer > 0 ? 1 - bot.swingTimer / SWING_TIME : 0, 0, bot.shotSide, bot.shotType);
 }
 
 function updateOfflineMeshes() {
   const swingProgress = player.swingTimer > 0 ? 1 - player.swingTimer / SWING_TIME : 0;
-  playerMesh.update(player.pos, shownAim(), swingProgress, player.charge, player.shotSide, player.shotType);
+  replays.pose(playerMesh, player.pos, shownAim(), swingProgress, player.charge, player.shotSide, player.shotType);
   for (const [mesh, bot] of [[aiMesh, ai], [partnerMesh, partner], [ai2Mesh, ai2]]) if (bot) updateBotMesh(mesh, bot);
 }
 
@@ -1163,7 +1213,10 @@ function loop(now) {
   if (online && appState !== 'online') return onlineFrame(dt, now);
   if (appState !== 'playing') {
     if (showcase.active) showcase.update(dt);
-    else if (appState === 'over') updateOfflineMeshes();
+    else if (replays.active) {
+      replays.update(dt);
+      impacts.update(dt);
+    } else if (appState === 'over') updateOfflineMeshes();
     else if (appState !== 'paused') updateMenuCamera(dt);
     renderFrame();
     return;
@@ -1223,6 +1276,9 @@ function loop(now) {
   if (orbitMode) controls.update(dt);
   else updateGameCamera(dt);
   renderFrame();
+  const clip = !practising() && replays.track(dt, ball.pos, match.state, match.lastPoint);
+  // Si mientras tanto se ha cambiado de ventana o se ha puesto el móvil en vertical, se queda en pausa.
+  if (clip) showReplay(clip, 'Repetición', () => (away || touch.portrait ? pause() : setAppState('playing')));
 }
 
 requestAnimationFrame(loop);

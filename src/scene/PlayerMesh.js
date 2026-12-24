@@ -151,8 +151,8 @@ export class PlayerMesh {
     this.moodLeft = seconds;
   }
 
-  update(pos, aimPos, swingProgress, charge = 0, shotSide = 'forehand', shotType = 'flat') {
-    const now = performance.now();
+  // now: el reloj en ms. En las repeticiones va más despacio que el de verdad.
+  update(pos, aimPos, swingProgress, charge = 0, shotSide = 'forehand', shotType = 'flat', now = performance.now()) {
     const dt = Math.min(0.05, Math.max(1e-3, (now - this.prevTime) / 1000));
     this.prevTime = now;
 
