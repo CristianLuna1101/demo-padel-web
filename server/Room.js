@@ -236,7 +236,7 @@ export class Room {
       const m = this.seats[s];
       const bot = !m || m.away;
       kinds[s] = bot ? 'bot' : 'human';
-      this.info[s] = { name: m ? this.#shownName(m) : free > 1 ? `Bot ${++bots}` : 'Bot', look: m?.look ?? packLook(randomLook()), bot };
+      this.info[s] = { name: m ? this.#shownName(m) : free > 1 ? `Bot ${++bots}` : 'Bot', look: m?.look ?? packLook({ ...randomLook(), shirtColor: 0 }), bot };
     }
     this.match = new OnlineMatch({ deuce: this.deuce, format: this.format, seats: kinds, level: this.level });
     this.rematch = new Set();

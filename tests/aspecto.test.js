@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DEFAULT_LOOK, LOOK, LOOK_PARTS, cleanLook, packLook, randomLook, unpackLook } from '../src/config/look.js';
 import { bodyPieces, racketPieces } from '../src/scene/outfit.js';
+import { KITS, alike, shirtColors } from '../src/config/shirts.js';
+import { COACH, MATE, RIVALS } from '../src/config/rivals.js';
 
 const glb = readFileSync(new URL('../assets/modelos/jugador.glb', import.meta.url));
 const model = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString());
@@ -19,9 +21,19 @@ test('el aspecto se guarda y se recupera igual', () => {
 
 test('lo que llega mal se queda como el aspecto de siempre', () => {
   const usual = packLook(DEFAULT_LOOK);
-  for (const bad of [undefined, null, 5, {}, '', 'zzzzzzzzzzz', '99999999999', '<b>']) assert.equal(cleanLook(bad), usual);
+  for (const bad of [undefined, null, 5, {}, '', 'zzzzzzzzzzzz', '<>/ -+.,;:_@', '<b>']) assert.equal(cleanLook(bad), usual, String(bad));
   assert.equal(cleanLook('4').slice(0, 1), '4');
   assert.equal(cleanLook(`${usual}999`).length, LOOK_PARTS.length);
+});
+
+test('los aspectos guardados antes de que hubiera color de camiseta siguen valiendo', () => {
+  const old = unpackLook('24403221356');
+  assert.deepEqual(old, { skin: 2, hair: 4, hairColor: 4, beard: 0, hat: 3, hatColor: 2, shirt: 2, bottom: 1, bottomColor: 3, shoes: 5, racket: 6, shirtColor: 0 });
+});
+
+test('cada opción se enseña una vez y los personajes del juego tienen un aspecto completo', () => {
+  for (const { options, colors, shown } of Object.values(LOOK)) if (shown) assert.deepEqual([...shown].sort((a, b) => a - b), (colors ?? options).map((_, i) => i));
+  for (const { look } of [MATE, COACH, ...Object.values(RIVALS)]) assert.equal(cleanLook(look), look);
 });
 
 test('el modelo tiene las piezas de cada opción', () => {
@@ -39,6 +51,53 @@ test('el modelo tiene las piezas de cada opción', () => {
   }
 });
 
-test('la camiseta lleva siempre el color del equipo', () => {
-  for (let i = 0; i < 50; i++) assert.equal(bodyPieces(randomLook(), 0x123456).camiseta, 0x123456);
+// ---------- Color de la camiseta de cada uno ----------
+const SHIRTS = LOOK.shirtColor.colors;
+const wear = (n) => ({ ...DEFAULT_LOOK, shirtColor: n });
+// Todas las combinaciones de camisetas de unos puestos.
+function* combos(seats) {
+  for (let i = 0; i < SHIRTS.length ** seats.length; i++) yield Object.fromEntries(seats.map((s, k) => [s, wear(Math.floor(i / SHIRTS.length ** k) % SHIRTS.length)]));
+}
+
+test('quien no elige color de camiseta lleva el de su equipo', () => {
+  const looks = { p0: wear(0), p1: wear(0), a0: wear(0), a1: wear(0) };
+  for (const me of Object.keys(looks)) assert.deepEqual(shirtColors(looks, me), { p0: KITS.p[0], p1: KITS.p[1], a0: KITS.a[0], a1: KITS.a[1] });
+});
+
+test('quien elige color se ve siempre con él, y ningún rival se confunde con los de su lado', () => {
+  for (const seats of [['p0'], ['p0', 'a0'], ['p0', 'p1', 'a0', 'a1']]) {
+    for (const looks of combos(seats)) {
+      for (const me of seats) {
+        const colors = shirtColors(looks, me);
+        const near = seats.filter((s) => s[0] === me[0]);
+        for (const s of near) if (looks[s].shirtColor) assert.equal(colors[s], SHIRTS[looks[s].shirtColor][1]);
+        for (const s of seats) assert.ok(Number.isInteger(colors[s]));
+        for (const r of seats.filter((s) => s[0] !== me[0])) for (const s of near) assert.ok(!alike(colors[r], colors[s]), `${me}: ${JSON.stringify(colors)}`);
+      }
+    }
+  }
+});
+
+test('un rival lleva el color que ha elegido si no se confunde con nadie de tu lado', () => {
+  for (const looks of combos(['p0', 'a0'])) {
+    const colors = shirtColors(looks, 'p0');
+    const wanted = SHIRTS[looks.a0.shirtColor][1];
+    if (wanted !== null && !alike(wanted, colors.p0)) assert.equal(colors.a0, wanted);
+  }
+});
+
+test('los dos de una pareja se ven con los mismos colores, y quien no elige no se confunde con el otro', () => {
+  for (const looks of combos(['p0', 'p1', 'a0'])) {
+    const [mine, theirs] = ['p0', 'p1'].map((me) => shirtColors(looks, me));
+    assert.deepEqual([mine.p0, mine.p1], [theirs.p0, theirs.p1]);
+    if (!looks.p0.shirtColor || !looks.p1.shirtColor) assert.ok(!alike(mine.p0, mine.p1));
+  }
+});
+
+test('la franja y las mangas de otro color se ven también con la camiseta blanca', () => {
+  for (const [, color] of SHIRTS.slice(1)) {
+    assert.notEqual(bodyPieces({ ...DEFAULT_LOOK, shirt: 1 }, color).manga, color);
+    assert.notEqual(bodyPieces({ ...DEFAULT_LOOK, shirt: 2 }, color).franja, color);
+    assert.equal(bodyPieces({ ...DEFAULT_LOOK, shirt: 0 }, color).camiseta, color);
+  }
 });

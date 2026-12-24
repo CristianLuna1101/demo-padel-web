@@ -19,7 +19,9 @@ import { FORMATS, DEUCE_RULES } from './game/Scoring.js';
 import { SERVE_CHARGE_TIME, SERVE_SAFE_POWER, serveBoxOf, serveTarget } from './game/Serve.js';
 import { Practice, DRILLS } from './game/Practice.js';
 import { LEVELS, loadRecord, saveRecord } from './config/options.js';
-import { randomLook, unpackLook } from './config/look.js';
+import { COACH } from './config/rivals.js';
+import { cssColor, randomLook, unpackLook } from './config/look.js';
+import { KITS, shirtColors } from './config/shirts.js';
 import { PHRASES } from './config/phrases.js';
 import { options, onOptionChange, setOption } from './ui/Menu.js';
 import { profile } from './ui/Profile.js';
@@ -129,27 +131,25 @@ ballMesh.update(ball.pos);
 
 await PlayerMesh.preload();
 let player = new Player();
-const playerMesh = new PlayerMesh(scene, COLORS.PLAYER);
+const [RED, AMBER] = KITS.p;
+const [BLUE, SKY] = KITS.a;
+const playerMesh = new PlayerMesh(scene, RED);
 let ai = new AIController();
-const aiMesh = new PlayerMesh(scene, 0x2563eb, false);
+const aiMesh = new PlayerMesh(scene, BLUE, false);
 // Dobles: compañero IA en tu lado y un segundo rival.
-const PARTNER_COLOR = 0xf59e0b;
-const AI2_COLOR = 0x0ea5e9;
 // Tu compañero juega siempre a nivel Medio: la dificultad elegida es la de los rivales.
 const PARTNER_LEVEL = 'medium';
 let partner = null;
 let ai2 = null;
-const partnerMesh = new PlayerMesh(scene, PARTNER_COLOR, false);
-const ai2Mesh = new PlayerMesh(scene, AI2_COLOR, false);
+const partnerMesh = new PlayerMesh(scene, AMBER, false);
+const ai2Mesh = new PlayerMesh(scene, SKY, false);
 partnerMesh.root.visible = false;
 ai2Mesh.root.visible = false;
-playerMesh.dress(profile.look);
-aiMesh.dress(randomLook());
 // Pantallas con un jugador de cerca: la cámara se la lleva el escaparate.
 const showcase = new Showcase(camera);
 const trophy = new Trophy();
-// Online: una malla por puesto con el color de su equipo (Rojo p0/p1, Azul a0/a1). Solo la tuya lleva retícula.
-const SEAT_COLORS = { p0: COLORS.PLAYER, p1: PARTNER_COLOR, a0: 0x2563eb, a1: AI2_COLOR };
+// Online: una malla por puesto. El color de su equipo (Rojo p0/p1, Azul a0/a1) es el de la retícula, y solo se ve la tuya.
+const SEAT_COLORS = { p0: RED, p1: AMBER, a0: BLUE, a1: SKY };
 const seatMeshes = Object.fromEntries(Object.entries(SEAT_COLORS).map(([seat, color]) => [seat, new PlayerMesh(scene, color)]));
 function showMesh(mesh, on, marker = false) {
   mesh.root.visible = on;
@@ -165,6 +165,30 @@ function overHead(seat) {
   if (tagPos.z > 1 || appState === 'over') return null;
   return { x: ((tagPos.x + 1) / 2) * window.innerWidth, y: ((1 - tagPos.y) / 2) * window.innerHeight };
 }
+// Los que están en un lado de la pista, tú el primero.
+const seatsOf = (seats, me, mine) => Object.keys(seats).filter((s) => (s[0] === me[0]) === mine).sort((a, b) => (b === me) - (a === me));
+// Viste a cada uno con su aspecto y su color de camiseta, y pone ese color junto a su nombre en el marcador.
+function dressAll(meshes, looks, me) {
+  const shirts = shirtColors(looks, me);
+  const { style } = document.getElementById('hud');
+  for (const [name, seats] of [['mine', seatsOf(looks, me, true)], ['theirs', seatsOf(looks, me, false)]]) {
+    if (!seats.length) continue;
+    style.setProperty(`--${name}`, cssColor(shirts[seats[0]]));
+    style.setProperty(`--${name}-2`, cssColor(shirts[seats.at(-1)]));
+  }
+  for (const seat of Object.keys(looks)) {
+    meshes[seat].dress(looks[seat], shirts[seat]);
+    tags.setColor(seat, cssColor(shirts[seat]));
+  }
+}
+// Contra la IA: tú, tu pareja en dobles y los rivales.
+function dressOffline(rivals = [], mate = null) {
+  const looks = { p0: profile.look };
+  if (mate) looks.p1 = mate;
+  rivals.forEach((look, i) => (looks[`a${i}`] = look));
+  dressAll({ p0: playerMesh, p1: partnerMesh, a0: aiMesh, a1: ai2Mesh }, looks, 'p0');
+}
+dressOffline([randomLook()]);
 let teams = { player: [player], ai: [ai] };
 let coordinators = [];
 let match = new MatchManager();
@@ -583,7 +607,7 @@ function showOfflineMeshes() {
 }
 
 const lookScreen = new LookScreen({
-  onChange: () => playerMesh.dress(profile.look),
+  onChange: () => dressOffline(),
   onView: (view) => (showcase.view = view),
 });
 
@@ -596,12 +620,11 @@ function openLook() {
 // Torneo: sus pantallas y, si el partido que se juega es de un torneo, sus datos (ver TournamentScreens.nextMatch).
 let cupMatch = null;
 const cups = new TournamentScreens({
-  show(screen, looks = []) {
+  show(screen, looks = [], mate = null) {
     setAppState(screen);
     if (!looks.length) return;
-    const meshes = [aiMesh, ai2Mesh].slice(0, looks.length);
-    meshes.forEach((m, i) => m.dress(unpackLook(looks[i])));
-    openShowcase(meshes, screen);
+    dressOffline(looks.map(unpackLook), mate && unpackLook(mate));
+    openShowcase([aiMesh, ai2Mesh].slice(0, looks.length), screen);
   },
 });
 
@@ -635,8 +658,8 @@ function beginMatch(cup) {
   if (ai2) ai2.homeLane = 1;
   teams = { player: partner ? [player, partner] : [player], ai: ai2 ? [ai, ai2] : [ai] };
   coordinators = doubles ? [new TeamCoordinator(1, [partner], player), new TeamCoordinator(-1, [ai, ai2])] : [];
-  const looks = cup ? [cup.rivals[0], cup.rivals[1], cup.mate].map((who) => unpackLook(who?.look)) : [];
-  [aiMesh, ai2Mesh, partnerMesh].forEach((m, i) => m.dress(looks[i] ?? randomLook()));
+  const look = (who) => (who ? unpackLook(who.look) : randomLook());
+  dressOffline(teams.ai.map((_, i) => look(cup?.rivals[i])), doubles ? { ...look(cup?.mate), shirtColor: 0 } : null);
   const names = cup?.names ?? (profile.name ? { player: profile.name } : {});
   if (cup) {
     hud.namePlayer.textContent = names.player;
@@ -656,6 +679,7 @@ function startPractice(drill) {
   player = new Player();
   match = new Practice(drill, loadRecord(drill));
   ai = match.drill.coach ? new AIController('coach') : null;
+  if (ai) dressOffline([unpackLook(COACH.look)]);
   partner = ai2 = null;
   teams = { player: [player], ai: ai ? [ai] : [] };
   coordinators = [];
@@ -736,9 +760,7 @@ soundBtn.textContent = soundLabel();
 const rulesText = (sc) => `${FORMATS[sc.format]?.long ?? 'Al mejor de 3 sets'} · ${DEUCE_RULES[sc.deuce]?.label ?? 'Punto de oro'}`;
 
 function showStats(stats) {
-  const box = document.getElementById('over-stats');
-  box.classList.toggle('guest', document.getElementById('score').classList.contains('guest'));
-  renderSummary(box, stats, { player: hud.namePlayer.textContent, ai: hud.nameAi.textContent });
+  renderSummary(document.getElementById('over-stats'), stats, { player: hud.namePlayer.textContent, ai: hud.nameAi.textContent });
 }
 
 // Tras ganar a la IA se ofrece subir de nivel.
@@ -866,17 +888,13 @@ function setOnlineLook(seat, seats = {}) {
     showMesh(partnerMesh, false);
     showMesh(ai2Mesh, false);
   }
-  for (const [k, m] of Object.entries(seatMeshes)) {
-    showMesh(m, !!seat && k in seats, k === seat);
-    if (k in seats) m.dress(unpackLook(seats[k].look));
-  }
+  for (const [k, m] of Object.entries(seatMeshes)) showMesh(m, !!seat && k in seats, k === seat);
+  if (seat) dressAll(seatMeshes, Object.fromEntries(Object.entries(seats).map(([k, s]) => [k, unpackLook(s.look)])), seat);
   const doubles = Object.keys(seats).length === 4;
-  document.getElementById('score').classList.toggle('guest', !!seat && seat[0] === 'a');
   // Online, el marcador lleva los nombres de cada equipo (tu equipo arriba, tú primero).
-  const team = (mine) => Object.keys(seats).filter((k) => (k[0] === seat?.[0]) === mine).sort((a, b) => (b === seat) - (a === seat));
-  const names = (list) => list.map((k) => seats[k].name).join(' / ');
-  hud.namePlayer.textContent = seat ? names(team(true)) : profile.name || 'Jugador';
-  hud.nameAi.textContent = seat ? names(team(false)) : 'IA';
+  const names = (mine) => seatsOf(seats, seat, mine).map((k) => seats[k].name).join(' / ');
+  hud.namePlayer.textContent = seat ? names(true) : profile.name || 'Jugador';
+  hud.nameAi.textContent = seat ? names(false) : 'IA';
   for (const k of Object.keys(seats)) tags.setName(k, k === seat ? '' : seats[k].name);
   for (const k of Object.keys(hudCache)) delete hudCache[k];
 }

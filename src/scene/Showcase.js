@@ -82,7 +82,7 @@ export class Showcase {
     const w = window.innerWidth;
     const h = window.innerHeight;
     const panel = this.screen.querySelector('.panel').getBoundingClientRect();
-    const beside = panel.left > w * 0.3;
+    const beside = panel.left > w * 0.25;
     const free = beside ? { x: panel.left / 2, y: h / 2, w: panel.left, h } : { x: w / 2, y: panel.top / 2, w, h: Math.max(80, panel.top) };
     const width = (WIDTH + (this.meshes.length - 1) * this.now.gap) * (this.now.height / VIEWS.body.height);
     const metres = h / Math.min(free.h / this.now.height, free.w / width);

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Room, rooms } from '../server/Room.js';
 import { OnlineMatch, TICK } from '../server/OnlineMatch.js';
-import { cleanLook } from '../src/config/look.js';
+import { cleanLook, unpackLook } from '../src/config/look.js';
 import { PHRASES, PHRASES_FOR, SAY_LIMIT } from '../src/config/phrases.js';
 import { FakeSocket, repeatableRandom, wait } from './ayuda.js';
 
@@ -58,18 +58,19 @@ test('los nombres repetidos llevan número y nadie se puede llamar Bot', () => {
 });
 
 test('cada uno ve a los demás con el aspecto que han elegido, y los bots llevan uno cualquiera', () => {
-  const [room, ana, beto] = newRoom(2, { mode: '2v2', bots: true }, { look: '43202111317' });
-  room.rename(beto.member, 'Beto', '16501102526');
+  const [room, ana, beto] = newRoom(2, { mode: '2v2', bots: true }, { look: '43202111317a' });
+  room.rename(beto.member, 'Beto', '165011025260');
   room.start();
   room.stop();
   const looks = () => Object.fromEntries(Object.entries(ana.start.seats).map(([seat, { look }]) => [seat, look]));
-  assert.deepEqual([looks().p0, looks().a0], ['43202111317', '16501102526']);
+  assert.deepEqual([looks().p0, looks().a0], ['43202111317a', '165011025260']);
   assert.deepEqual(beto.start.seats, ana.start.seats);
   for (const look of Object.values(looks())) assert.equal(cleanLook(look), look);
+  for (const bot of ['p1', 'a1']) assert.equal(unpackLook(looks()[bot]).shirtColor, 0, 'los bots llevan el color de su equipo');
   const member = cut(room, beto);
-  assert.equal(ana.notice.look, '16501102526', 'el bot que le sustituye lleva su aspecto');
+  assert.equal(ana.notice.look, '165011025260', 'el bot que le sustituye lleva su aspecto');
   const back = comeBack(room, member);
-  assert.equal(back.start.seats.a0.look, '16501102526');
+  assert.equal(back.start.seats.a0.look, '165011025260');
   room.close();
 });
 

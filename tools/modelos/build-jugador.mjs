@@ -203,7 +203,8 @@ for (const [name, h] of Object.entries(HAIR)) {
   add(`pelo_${name}`, shell(h), head);
   if (name !== 'recogido') add(`pelo_${name}_gorra`, shell({ ...h, from: (t) => Math.min(h.edge(t) - 0.05, deg(63)), rows: Math.ceil((h.rows ?? 9) * 0.6), thick: underCap(h.thick) }), head);
 }
-// Lo que cuelga por detrás se ve igual con gorra que sin ella.
+// Lo que cuelga por detrás se ve igual con gorra que sin ella, menos la coleta y el moño si va hacia atrás: la visera
+// los obliga a ir en la nuca.
 {
   // Melena: cae hasta los hombros por detrás y por los lados del cuello.
   const pos = [], index = [], cols = 20, rows = 10;
@@ -240,15 +241,47 @@ for (const [name, h] of Object.entries(HAIR)) {
 add('coleta', tail([[0, H + 0.035, 0.122], [0, H + 0.06, 0.17], [0, H + 0.03, 0.212], [0, H - 0.06, 0.222], [0, H - 0.16, 0.2], [0, H - 0.215, 0.205]], [0.016, 0.022, 0.034, 0.036, 0.026, 0.004]), head);
 add('mono', at(new THREE.SphereGeometry(0.047, 14, 10).scale(1, 0.92, 0.86), 0, H + 0.052, 0.158), head);
 add('goma', at(new THREE.TorusGeometry(0.0205, 0.0065, 6, 12).rotateX(0.55), 0, H + 0.052, 0.143), head);
+add('coleta_nuca', tail([[0, H - 0.04, 0.108], [0, H - 0.036, 0.15], [0, H - 0.062, 0.184], [0, H - 0.13, 0.196], [0, H - 0.21, 0.18], [0, H - 0.26, 0.186]], [0.016, 0.022, 0.034, 0.036, 0.026, 0.004]), head);
+add('mono_nuca', at(new THREE.SphereGeometry(0.043, 14, 10).scale(1, 0.9, 0.86), 0, H - 0.032, 0.146), head);
+add('goma_nuca', at(new THREE.TorusGeometry(0.0205, 0.0065, 6, 12), 0, H - 0.038, 0.131), head);
 
 add('barba', shell({ sweep: Math.PI * 0.5, cols: 22, rows: 7, from: (t) => deg(lerp(118, 88, smooth(0.13, 0.42, t))), edge: () => deg(158), thick: () => 0.011 }), head);
 add('barba', at(new THREE.TorusGeometry(0.05, 0.0066, 6, 12, 1.24).rotateZ(Math.PI / 2 - 0.62).scale(1, 0.55, 1), 0, H - 0.0655, -0.1165), head);
 
 // Gorra, visera y cinta. La gorra deja fuera la nuca; la visera y la cinta van por encima del pelo.
-const brim = () => at(new THREE.CylinderGeometry(0.104, 0.104, 0.011, 20, 1, false, Math.PI / 2, Math.PI).scale(1, 1, 1.3).rotateX(-0.16), 0, H + 0.056, -0.098);
-add('gorra', at(new THREE.SphereGeometry(0.1275, 20, 9, 0, Math.PI * 2, 0, Math.PI / 2.1).scale(0.97, 1.0, 1.04), 0, H + 0.037), head);
+const CROWN = { x: 0.1237, y: 0.1275, z: 0.1326, up: 0.037, edge: Math.PI / 2.1 };
+const brim = (tilt = 0.16) => at(new THREE.CylinderGeometry(0.104, 0.104, 0.011, 20, 1, false, Math.PI / 2, Math.PI).scale(1, 1, 1.3).rotateX(-tilt), 0, H + 0.056, -0.098);
+add('gorra', at(new THREE.SphereGeometry(1, 20, 9, 0, Math.PI * 2, 0, CROWN.edge).scale(CROWN.x, CROWN.y, CROWN.z), 0, H + CROWN.up), head);
 add('gorra', brim(), head);
 add('gorra_boton', at(new THREE.SphereGeometry(0.013, 8, 6).scale(1, 0.6, 1), 0, H + 0.165), head);
+// Trozo de la copa entre dos ángulos desde lo alto, que pueden cambiar con la vuelta. Los bordes llegan hasta el
+// cráneo para que no se vea hueco.
+function crown({ from, to, sweep = Math.PI, cols, rows }) {
+  const pos = [], index = [];
+  for (let r = -1; r <= rows + 1; r++) {
+    for (let c = 0; c <= cols; c++) {
+      const a = ((c / cols) * 2 - 1) * sweep;
+      const turn = Math.abs(a) / Math.PI;
+      const th = lerp(from(turn), to(turn), Math.min(1, Math.max(0, r / rows)));
+      const p = [Math.sin(a) * Math.sin(th) * CROWN.x, CROWN.up + Math.cos(th) * CROWN.y, -Math.cos(a) * Math.sin(th) * CROWN.z];
+      const k = r < 0 || r > rows ? 1 / Math.hypot(p[0] / SKULL.x, p[1] / SKULL.y, p[2] / SKULL.z) : 1;
+      pos.push(p[0] * k, H + p[1] * k, p[2] * k);
+      if (r <= rows && c < cols) {
+        const i = (r + 1) * (cols + 1) + c;
+        index.push(i, i + 1, i + cols + 1, i + 1, i + cols + 2, i + cols + 1);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(index);
+  return smoothed(g);
+}
+// Gorra hacia atrás: la visera cae por la nuca y en la frente queda el hueco redondo con su tira.
+const HOLE = { half: 0.2, top: deg(54), strap: deg(75) };
+add('gorra_atras', crown({ from: () => 0, to: (t) => lerp(CROWN.edge, HOLE.top, Math.sqrt(Math.max(0, 1 - (t / HOLE.half) ** 2))), cols: 50, rows: 7 }), head);
+add('gorra_atras', crown({ from: () => HOLE.strap, to: () => CROWN.edge, sweep: Math.PI * (HOLE.half + 0.02), cols: 12, rows: 1 }), head);
+add('gorra_atras', brim(0.3).rotateY(Math.PI), head);
 const HAIR_ROOM = 0.0235;
 function band(y0, y1, extra) {
   const pos = [], index = [], cols = 32;

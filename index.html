@@ -35,8 +35,10 @@
     #score .games { font-weight: 700; text-align: center; min-width: 1.5ch; }
     #score .points { font-size: 18px; font-weight: 700; min-width: 2.5ch; text-align: center; background: rgba(255, 255, 255, 0.08); border-radius: 4px; }
     #score .points:empty { display: none; }
-    #score tr.player .name { color: #ff6b75; }
-    #score tr.ai .name { color: #6ea0ff; }
+    /* Junto a cada nombre, el color de su camiseta (dos si son pareja). Los pone dressAll en src/main.js. */
+    #score .name::before, #over-stats th:not(:empty)::before, .name-tag::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 3px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.4); background: linear-gradient(90deg, var(--shirt) 50%, var(--shirt-2, var(--shirt)) 50%); }
+    #score tr.player, #over-stats th:first-child { --shirt: var(--mine); --shirt-2: var(--mine-2); }
+    #score tr.ai, #over-stats th:last-child { --shirt: var(--theirs); --shirt-2: var(--theirs-2); }
     #score-tag { margin-top: 4px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.6; text-align: right; }
     #hud.in-menu > :not(.screen) { display: none; }
     /* Modo práctica: en vez del marcador, el ejercicio y la racha. */
@@ -69,13 +71,12 @@
     #over-stats table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
     #over-stats td, #over-stats th { padding: 3px 8px; }
     #over-stats th { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
-    #over-stats th:first-child { color: #ff6b75; }
-    #over-stats th:last-child { color: #6ea0ff; }
-    #over-stats.guest th:first-child { color: #6ea0ff; }
-    #over-stats.guest th:last-child { color: #ff6b75; }
     #over-stats td { font-weight: 700; white-space: nowrap; }
     #over-stats td:nth-child(2) { font-weight: 400; opacity: 0.7; }
     #over-stats p { font-size: 13px; }
+    .side #over-stats table { table-layout: fixed; }
+    .side #over-stats :is(th, td) { padding: 3px; }
+    .side #over-stats :is(th, td):nth-child(2) { width: 40%; }
     #over-sets { font-size: 26px; font-weight: 700; word-spacing: 10px; font-variant-numeric: tabular-nums; }
     /* El aviso, arriba del todo: más abajo taparía al rival y el cuadro al que se saca. */
     #banner { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); padding: 10px 22px; background: rgba(13, 17, 23, 0.7); border-radius: 10px; font-size: 22px; font-weight: 600; white-space: nowrap; transition: opacity 0.2s; }
@@ -98,8 +99,6 @@
     #charge.serve { height: 10px; background: linear-gradient(90deg, rgba(74, 222, 128, 0.25) var(--safe), rgba(255, 70, 80, 0.45) var(--safe)); }
     #charge.serve #charge-fill { background: linear-gradient(90deg, #4ade80 var(--safe), #ffd166 var(--safe), #ff4650); background-size: 180px 100%; }
     #charge.serve .tick { display: none; }
-    #score.guest tr.player .name { color: #6ea0ff; }
-    #score.guest tr.ai .name { color: #ff6b75; }
     .menu-panel { position: relative; }
     /* Menú principal: jugar, sus opciones y un botón por cada forma de jugar. */
     .menu-go { display: flex; gap: 8px; margin-top: 14px; }
@@ -116,11 +115,11 @@
     /* Pantallas con jugadores en 3D al lado del panel (src/scene/Showcase.js); en vertical, encima. */
     .screen.side { justify-content: flex-end; background: linear-gradient(to left, rgba(13, 17, 23, 0.7), rgba(13, 17, 23, 0) 65%); touch-action: pan-y; cursor: grab; }
     .side > .panel { width: 330px; margin: auto calc(env(safe-area-inset-right) + 3vw) auto 0; cursor: auto; }
-    .tabs { margin: 12px 0 4px; }
-    .panel .tabs button { flex: 1; padding: 7px 4px; font-size: 14px; }
-    .panel .tabs + div { display: grid; grid-template-columns: 1fr; align-content: start; min-height: 200px; }
+    .panel .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 12px 0 4px; }
+    .panel .tabs button { padding: 6px 4px; font-size: 14px; }
+    .panel .tabs + div { display: grid; grid-template-columns: 1fr; align-content: start; min-height: 212px; }
     .panel .tabs + div h2 { margin: 12px 0 7px; }
-    .chips, .swatches { flex-wrap: wrap; }
+    .panel .chips, .panel .swatches { flex-wrap: wrap; gap: 6px; }
     .panel .chips button { padding: 7px 11px; font-size: 14px; }
     .panel .swatches button { width: 32px; height: 32px; padding: 0; background: var(--color); border: 2px solid rgba(255, 255, 255, 0.25); border-radius: 50%; }
     .panel .swatches button.selected { background: var(--color); border-color: #fff; box-shadow: 0 0 0 2px #2563eb; }
@@ -138,10 +137,10 @@
     .tie.now { border-color: #ffd166; }
     .tie div { display: flex; justify-content: space-between; gap: 6px; height: 20px; line-height: 20px; }
     .tie span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .tie .you span { color: #ff8a92; font-weight: 700; }
+    .tie .you span { color: #ffd166; font-weight: 700; }
     .tie .win { font-weight: 700; }
     .tie .lose { opacity: 0.45; }
-    .rival b { font-size: 20px; color: #7fb0ff; }
+    .rival b { font-size: 20px; }
     .rival span { display: block; }
     .bracket-panel .row { align-items: center; margin-top: 14px; }
     .panel.bracket-panel button.primary { margin: 0; padding: 11px 20px; }
@@ -205,8 +204,6 @@
     .player-tag { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 7px; white-space: nowrap; pointer-events: none; will-change: transform; }
     .player-tag > [hidden], #hud.online .ai-only, #hud:not(.online) .online-only { display: none; }
     .name-tag { padding: 2px 8px; border-radius: 6px; font-size: 13px; font-weight: 600; background: rgba(13, 17, 23, 0.6); }
-    .red .name-tag { color: #ff8a92; }
-    .blue .name-tag { color: #7fb0ff; }
     .bubble { position: relative; padding: 5px 12px; font-size: 15px; font-weight: 700; color: #0d1117; background: #fff; border-radius: 14px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); animation: pop 0.18s ease-out; }
     .bubble::after { content: ''; position: absolute; left: 50%; bottom: -5px; width: 10px; height: 10px; margin-left: -5px; background: inherit; transform: rotate(45deg); }
     @keyframes pop { from { transform: scale(0.6); opacity: 0; } }
@@ -313,9 +310,16 @@
       .screen.side { background: none; }
       .side > .panel { width: 100%; max-width: none; max-height: 64vh; margin: auto 0 0; padding: 14px 16px calc(env(safe-area-inset-bottom) + 14px); overflow-y: auto; border-radius: 16px 16px 0 0; }
       .side .tabs + div { min-height: 170px; }
+      .side .chips button { padding: 7px 8px; font-size: 13px; }
+    }
+    @media (max-height: 680px) and (orientation: portrait) {
+      .side > .panel { max-height: 72vh; }
+      .panel .tabs { gap: 5px; margin-top: 8px; }
+      .panel .tabs button { padding: 5px 4px; }
+      .panel .tabs + div h2 { margin: 8px 0 5px; }
+      .look-go { margin-top: 8px; }
     }
     @media (max-height: 600px) and (orientation: portrait) {
-      .side > .panel { max-height: 72vh; }
       .side .tabs + div { min-height: 120px; }
       .side #over-stats, .rival h2, .room p:not(.status, .hint) { display: none; }
       .room button { padding: 7px 10px; font-size: 14px; }
@@ -349,8 +353,12 @@
       .panel .tabs + div { min-height: 128px; }
       .panel .tabs + div h2 { margin: 7px 0 5px; }
       .panel .chips button { padding: 5px 10px; }
-      .panel .swatches button { width: 28px; height: 28px; }
-      .look-go, .tabs { margin-top: 8px; }
+      .panel .swatches { gap: 5px; }
+      .panel .swatches button { width: 26px; height: 26px; }
+      .look-go, .panel .tabs { margin-top: 8px; }
+      /* Más ancho que alto: las pestañas y los colores, en una fila. */
+      #look .panel { width: 402px; }
+      .panel .tabs { grid-template-columns: repeat(6, auto); }
       .cups, .draw { margin: 8px 0; }
       .round { gap: 5px; }
       .tie { padding: 1px 8px; font-size: 12px; }
@@ -366,6 +374,14 @@
       .drills { grid-template-columns: repeat(4, 1fr); gap: 6px; }
       .panel .drills button { padding: 6px 10px; }
       #practice p { font-size: 11px; }
+    }
+    @media (max-height: 500px) and (max-width: 640px) {
+      #look .panel { width: 343px; padding: 12px 18px; }
+      .panel .tabs { gap: 4px; }
+      .panel .tabs button { font-size: 13px; }
+      .panel .chips, .panel .swatches { gap: 4px; }
+      .panel .chips button { padding: 5px 6px; font-size: 13px; }
+      .panel .swatches button { width: 22px; height: 22px; }
     }
     /* Final del partido en pantallas bajas: resultado y botones a la izquierda, datos a la derecha. */
     @media (max-height: 600px) and (min-width: 560px) {
@@ -404,7 +420,7 @@
       .room-go { margin-top: 5px; }
     }
   </style>
-  <link rel="preload" href="assets/modelos/jugador.glb?v=3" as="fetch" type="model/gltf-binary" crossorigin>
+  <link rel="preload" href="assets/modelos/jugador.glb?v=4" as="fetch" type="model/gltf-binary" crossorigin>
   <script type="importmap">
     {
       "imports": {
@@ -456,11 +472,12 @@
   <link rel="modulepreload" href="src/entities/AIController.js">
   <link rel="modulepreload" href="src/entities/MirroredAI.js">
   <link rel="modulepreload" href="src/game/TeamCoordinator.js">
+  <link rel="modulepreload" href="src/config/rivals.js">
+  <link rel="modulepreload" href="src/config/shirts.js">
   <link rel="modulepreload" href="src/config/phrases.js">
   <link rel="modulepreload" href="src/ui/LookScreen.js">
   <link rel="modulepreload" href="src/ui/TournamentScreens.js">
   <link rel="modulepreload" href="src/game/Tournament.js">
-  <link rel="modulepreload" href="src/config/rivals.js">
   <link rel="modulepreload" href="src/ui/PlayerTags.js">
   <link rel="modulepreload" href="src/ui/QuickChat.js">
   <link rel="modulepreload" href="src/ui/MatchSummary.js">

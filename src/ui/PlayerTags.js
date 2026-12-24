@@ -13,10 +13,15 @@ export class PlayerTags {
     this.tags = {};
     for (const seat of seats) {
       const root = document.createElement('div');
-      root.className = `player-tag ${seat[0] === 'p' ? 'red' : 'blue'}`;
+      root.className = 'player-tag';
       this.tags[seat] = { root, bubble: part(root, 'bubble'), name: part(root, 'name-tag'), timer: null };
       document.getElementById('hud').append(root);
     }
+  }
+
+  // Color de su camiseta, junto al nombre.
+  setColor(seat, color) {
+    this.tags[seat].root.style.setProperty('--shirt', color);
   }
 
   // Sin nombre no se ve la etiqueta.

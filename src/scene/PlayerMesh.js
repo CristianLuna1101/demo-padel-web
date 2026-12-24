@@ -12,7 +12,7 @@ import { bodyPieces, racketPieces } from './outfit.js';
 // animado con AnimationMixer: piernas (parado/carrera) y tronco (parado/carrera/golpe/gesto) se mezclan por separado.
 // El modelo trae el cuerpo en piezas (peinados, gorras, faldas...). Al vestir a un jugador se juntan las de su
 // aspecto en una sola malla con sus colores, y así dibujarlo cuesta lo mismo lleve lo que lleve.
-const MODEL_URL = new URL('../../assets/modelos/jugador.glb?v=3', import.meta.url).href;
+const MODEL_URL = new URL('../../assets/modelos/jugador.glb?v=4', import.meta.url).href;
 
 const MAX_YAW = 0.6;
 const STRIDE = 2.4;
@@ -98,7 +98,7 @@ export class PlayerMesh {
       // La malla animada puede salirse de su caja original al golpear; no la recortamos.
       o.frustumCulled = false;
     });
-    this.team = color;
+    this.shirt = color;
     this.dressed = null;
     this.dress(DEFAULT_LOOK);
     scene.add(this.root);
@@ -128,12 +128,12 @@ export class PlayerMesh {
     this.turn = 0;
   }
 
-  // Pone un aspecto (ver config/look.js). La camiseta lleva el color del equipo.
-  dress(look, team = this.team) {
-    const wanted = `${packLook(look)}-${team}`;
+  // Pone un aspecto (ver config/look.js) con la camiseta de un color (ver config/shirts.js).
+  dress(look, shirt = this.shirt) {
+    const wanted = `${packLook(look)}-${shirt}`;
     if (this.dressed === wanted) return;
-    this.team = team;
-    for (const [name, pieces] of [['body', bodyPieces(look, team)], ['paddle', racketPieces(look)]]) {
+    this.shirt = shirt;
+    for (const [name, pieces] of [['body', bodyPieces(look, shirt)], ['paddle', racketPieces(look)]]) {
       if (this.dressed) this.meshes[name].geometry.dispose();
       this.meshes[name].geometry = assemble(pieces);
     }

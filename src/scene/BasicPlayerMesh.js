@@ -90,6 +90,8 @@ export class BasicPlayerMesh {
       grip: new THREE.MeshStandardMaterial({ color: GRIP, roughness: 0.9 }),
     };
 
+    this.shirt = mat.shirt;
+
     this.root = new THREE.Group();
     this.body = new THREE.Group();
     this.root.add(this.body);
@@ -231,10 +233,12 @@ export class BasicPlayerMesh {
     return paddle;
   }
 
-  // El muñeco de piezas no hace gestos.
+  // El muñeco de piezas no hace gestos, y de su aspecto solo cambia la camiseta.
   react() {}
 
-  dress() {}
+  dress(look, shirt = this.shirt.color) {
+    this.shirt.color.set(shirt);
+  }
 
   update(pos, aimPos, swingProgress, charge = 0, shotSide = 'forehand', shotType = 'flat') {
     const now = performance.now();

@@ -93,7 +93,7 @@ export class TournamentScreens {
     $('rival-name').textContent = teamName(rivals);
     $('rival-says').replaceChildren(...rivals.map((id) => element('span', '', rivals.length > 1 ? `${firstName(id)}: ${RIVALS[id].says}` : RIVALS[id].says)));
     $('cup-play').textContent = PLAY[t.round];
-    this.show('bracket', rivals.map((id) => RIVALS[id].look));
+    this.show('bracket', rivals.map((id) => RIVALS[id].look), t.doubles ? MATE.look : null);
   }
 
   #match(t, round, match) {

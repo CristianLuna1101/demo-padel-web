@@ -1,4 +1,4 @@
-import { LOOK, randomLook } from '../config/look.js';
+import { LOOK, cssColor, randomLook } from '../config/look.js';
 import { profile, setLook } from './Profile.js';
 
 // Pantalla «Tu jugador»: el aspecto se elige por pestañas y se ve al momento en el jugador de al lado.
@@ -7,12 +7,15 @@ const TABS = [
   { label: 'Cara', view: 'face', parts: ['skin', 'beard'] },
   { label: 'Pelo', view: 'face', parts: ['hair', 'hairColor'] },
   { label: 'Gorra', view: 'face', parts: ['hat', 'hatColor'] },
-  { label: 'Ropa', view: 'body', parts: ['shirt', 'bottom', 'bottomColor'] },
+  { label: 'Camiseta', view: 'body', parts: ['shirt', 'shirtColor'] },
+  { label: 'Pantalón', view: 'body', parts: ['bottom', 'bottomColor'] },
   { label: 'Material', view: 'racket', parts: ['racket', 'shoes'] },
 ];
 
+// Sin color propio: el del equipo, que puede ser el rojo o el azul.
+const TEAM = 'linear-gradient(135deg, #e63946 50%, #2563eb 50%)';
+
 const $ = (id) => document.getElementById(id);
-const hex = (n) => `#${n.toString(16).padStart(6, '0')}`;
 
 export class LookScreen {
   constructor({ onChange, onView }) {
@@ -38,25 +41,24 @@ export class LookScreen {
   }
 
   #row(part) {
-    const { label, options, colors } = LOOK[part];
+    const { options, colors, shown = (colors ?? options).map((_, i) => i) } = LOOK[part];
     const box = document.createElement('div');
     box.dataset.part = part;
-    const title = document.createElement('h2');
-    title.textContent = label;
     const row = document.createElement('div');
     row.className = colors ? 'row swatches' : 'row chips';
-    row.append(...(colors ?? options).map((option, i) => {
+    row.append(...shown.map((n) => {
       const b = document.createElement('button');
       b.type = 'button';
+      b.value = n;
       if (colors) {
-        [b.title] = option;
-        b.setAttribute('aria-label', option[0]);
-        b.style.setProperty('--color', hex(option[1]));
-      } else b.textContent = option;
-      b.addEventListener('click', () => this.#set({ ...profile.look, [part]: i }));
+        [b.title] = colors[n];
+        b.setAttribute('aria-label', colors[n][0]);
+        b.style.setProperty('--color', colors[n][1] === null ? TEAM : cssColor(colors[n][1]));
+      } else b.textContent = options[n];
+      b.addEventListener('click', () => this.#set({ ...profile.look, [part]: n }));
       return b;
     }));
-    box.append(title, row);
+    box.append(document.createElement('h2'), row);
     return box;
   }
 
@@ -68,11 +70,14 @@ export class LookScreen {
 
   #mark() {
     for (const box of $('look-parts').children) {
-      [...box.lastElementChild.children].forEach((b, i) => {
-        const on = profile.look[box.dataset.part] === i;
+      const { label, colors } = LOOK[box.dataset.part];
+      const chosen = profile.look[box.dataset.part];
+      box.firstElementChild.textContent = colors ? `${label}: ${colors[chosen][0].toLowerCase()}` : label;
+      for (const b of box.lastElementChild.children) {
+        const on = Number(b.value) === chosen;
         b.classList.toggle('selected', on);
         b.setAttribute('aria-pressed', on);
-      });
+      }
     }
     // Sin nada en la cabeza no hay color que elegir.
     const hatColor = $('look-parts').querySelector('[data-part="hatColor"]');
