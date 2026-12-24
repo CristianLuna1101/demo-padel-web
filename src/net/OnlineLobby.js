@@ -192,6 +192,9 @@ export class OnlineLobby {
   async open(joinCode = null) {
     this.close();
     this.retry = () => this.open(joinCode);
+    if (!navigator.onLine) {
+      return this.#message('Sin conexión', 'Para jugar online hace falta internet. Mientras tanto puedes jugar contra la IA, seguir tu torneo o practicar.', true);
+    }
     const net = new NetClient(resolveServerUrls());
     this.net = net;
     this.#step('connecting');
@@ -231,7 +234,7 @@ export class OnlineLobby {
   // Al abrir el juego: si hace poco estabas en una sala (recarga, el móvil cerró el juego...), se vuelve a ella.
   resume() {
     const seat = savedSeat();
-    if (!seat) return false;
+    if (!seat || !navigator.onLine) return false;
     const net = new NetClient([seat.url]);
     this.net = net;
     this.code = seat.code;

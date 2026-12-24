@@ -140,6 +140,7 @@ async function serveStatic(req, res) {
   const file = normalize(join(ROOT, path));
   const allowed =
     path === '/index.html' ||
+    path === '/sw.js' ||
     (path.startsWith('/src/') && file.startsWith(join(ROOT, 'src'))) ||
     (path.startsWith('/assets/') && file.startsWith(join(ROOT, 'assets')));
   if (!allowed) {

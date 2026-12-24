@@ -4,7 +4,7 @@ import { resolveServerUrls } from './NetClient.js';
 const ASK_EVERY = 25000;
 const LOOK_EVERY = 2000;
 const TIMEOUT = 30000;
-// Con dos fallos seguidos (sin conexión, un bloqueador...) se deja de preguntar.
+// Con dos fallos seguidos (por ejemplo, por un bloqueador) se deja de preguntar.
 const MAX_FAILS = 2;
 
 // button: texto pequeño del botón. visible(): si se ve el menú. searching(): si ya se está buscando rival.
@@ -17,7 +17,8 @@ export function watchOnline(button, { visible, searching }) {
 
   function show() {
     const live = !searching() && people > 0;
-    button.textContent = searching() ? 'Buscando rival…' : !live ? usual : people === 1 ? '1 persona busca rival' : `${people} personas buscan rival`;
+    const idle = navigator.onLine ? usual : 'Ahora no hay conexión';
+    button.textContent = searching() ? 'Buscando rival…' : !live ? idle : people === 1 ? '1 persona busca rival' : `${people} personas buscan rival`;
     button.classList.toggle('live', live || searching());
   }
 
@@ -37,6 +38,7 @@ export function watchOnline(button, { visible, searching }) {
   const timer = setInterval(() => {
     if (!visible() || document.hidden) return;
     show();
+    if (!navigator.onLine) return;
     if (fails >= MAX_FAILS) clearInterval(timer);
     else if (performance.now() - askedAt > ASK_EVERY) ask();
   }, LOOK_EVERY);

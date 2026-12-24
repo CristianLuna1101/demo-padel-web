@@ -1,4 +1,5 @@
-// Prueba en un navegador de verdad: el juego carga, se practica, se juega contra la IA y se entra en una sala online.
+// Prueba en un navegador de verdad: el juego carga, se cambia de aspecto, se practica, se juega contra la IA y un
+// torneo, se entra en una sala online y se abre sin conexión.
 // Necesita Chrome y playwright-core, que no forman parte del proyecto:
 //   npm install --no-save playwright-core
 //   npm run test:navegador
@@ -51,12 +52,14 @@ async function openGame(room = '') {
   page.modules = [];
   page.on('request', (r) => r.resourceType() === 'script' && page.modules.push(r.url()));
   page.on('websocket', (ws) => ws.url().includes(`localhost:${port}/`) || errors.push(`se conecta a ${ws.url()}`));
-  if (THREE_DIR) await page.route(CDN, async (route) => route.fulfill({ contentType: 'text/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: await readFile(join(THREE_DIR, route.request().url().replace(CDN, ''))) }));
-  await page.goto(`http://localhost:${port}/?server=http://localhost:${port}${room && `&sala=${room}`}`);
+  if (THREE_DIR) await context.route(CDN, async (route) => route.fulfill({ contentType: 'text/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: await readFile(join(THREE_DIR, route.request().url().replace(CDN, ''))) }));
+  // copia: en local no se guarda la copia para jugar sin conexión si no se pide.
+  await page.goto(`http://localhost:${port}/?copia&server=http://localhost:${port}${room && `&sala=${room}`}`);
   await page.waitForSelector('#boot', { state: 'hidden' });
   return page;
 }
 const playing = (page) => page.waitForSelector('#hud.playing', { state: 'attached' });
+const visible = (page, selector) => page.waitForSelector(selector, { state: 'visible' });
 // El marcador y los avisos se ponen al día en el fotograma siguiente: se espera a que digan lo que toca.
 const shows = (page, id, text) => page.waitForFunction(([i, t]) => new RegExp(t).test(document.getElementById(i).textContent), [id, text]);
 const pauseAndLeave = async (page) => {
@@ -71,6 +74,14 @@ try {
   const unlisted = page.modules.filter((url) => !listed.includes(url) && !url.includes('/effekseer/'));
   assert.deepEqual(unlisted, [], 'módulos que faltan en la lista de precarga: npm run precarga');
 
+  step('Tu jugador');
+  await page.click('[data-action="look"]');
+  await visible(page, '#look-parts button');
+  await page.fill('#look .player-name', 'Ana');
+  await page.click('#look-random');
+  await page.click('#look [data-action="menu"]');
+  await shows(page, 'name-summary', '^Ana$');
+
   step('Modo práctica');
   await page.click('[data-action="drills"]');
   assert.equal(await page.locator('#drill-list button').count(), 8);
@@ -80,8 +91,10 @@ try {
   await pauseAndLeave(page);
 
   step('Partido contra la IA: sacar y jugar un punto');
+  await page.click('[data-action="setup"]');
   await page.click('[data-value="short"]');
-  await page.click('[data-action="start"]');
+  await shows(page, 'match-summary', 'Corto$');
+  await page.click('#setup [data-action="start"]');
   await playing(page);
   await shows(page, 'banner', '^Tu saque$');
   await page.keyboard.down('Space');
@@ -91,10 +104,20 @@ try {
   await shows(page, 'banner', 'Punto|Falta|se repite');
   await pauseAndLeave(page);
 
-  step('Sala online con dos personas');
+  step('Torneo: elegir copa y jugar el primer partido');
   await page.evaluate(stopDrawing);
+  await page.click('[data-action="tournament"]');
+  await page.click('#cup-list button');
+  await visible(page, '#rival-name');
+  assert.equal(await page.locator('#draw .tie').count(), 7);
+  await page.click('#cup-play');
+  await playing(page);
+  await shows(page, 'difficulty', 'Copa del Club');
+  await pauseAndLeave(page);
+  await shows(page, 'cup-summary', 'cuartos');
+
+  step('Sala online con dos personas, y se mandan un mensaje');
   await page.click('[data-action="online"]');
-  await page.fill('[data-step="lobby"] .player-name', 'Ana');
   await page.click('[data-online="create"]');
   await page.waitForSelector('#room-code', { state: 'visible' });
   const code = (await page.textContent('#room-code')).trim();
@@ -104,8 +127,25 @@ try {
   await page.click('[data-online="start"]');
   await Promise.all([playing(page), playing(guest)]);
   await shows(guest, 'name-ai', 'Ana');
+  await page.keyboard.press('Digit1');
+  await visible(guest, '.player-tag .bubble');
 
+  step('Sin conexión: con el servidor apagado, el juego se abre y se juega');
+  await pauseAndLeave(page);
+  await guest.context().close();
+  await page.evaluate(async () => {
+    const done = new URL('copia-completa', location.href).href;
+    while (!(await caches.match(done))) await new Promise((resolve) => setTimeout(resolve, 300));
+  });
   assert.deepEqual(errors, []);
+  server.kill();
+  await page.reload();
+  await page.waitForSelector('#boot', { state: 'hidden' });
+  await page.click('[data-action="start"]');
+  await playing(page);
+
+  // Sin servidor, el navegador avisa de lo que no ha podido pedirle.
+  assert.deepEqual(errors.filter((e) => !/Failed to load resource|fetching the script/.test(e)), []);
   console.log('Todo bien');
 } catch (e) {
   // Qué se veía en cada página al fallar.

@@ -1,6 +1,9 @@
 {
   "name": "Pádel 3D",
   "short_name": "Pádel 3D",
+  "description": "Pádel en 3D: juega contra la IA, gana torneos y reta a tus amigos.",
+  "lang": "es",
+  "categories": ["games", "sports"],
   "start_url": "../index.html",
   "scope": "../",
   "display": "fullscreen",
@@ -10,6 +13,7 @@
   "icons": [
     { "src": "icono-180.png?v=2", "sizes": "180x180", "type": "image/png" },
     { "src": "icono-192.png?v=2", "sizes": "192x192", "type": "image/png" },
-    { "src": "icono-512.png?v=2", "sizes": "512x512", "type": "image/png" }
+    { "src": "icono-512.png?v=2", "sizes": "512x512", "type": "image/png" },
+    { "src": "icono-512.png?v=2", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }

@@ -27,6 +27,7 @@ import { LookScreen } from './ui/LookScreen.js';
 import { TournamentScreens } from './ui/TournamentScreens.js';
 import { PlayerTags } from './ui/PlayerTags.js';
 import { QuickChat } from './ui/QuickChat.js';
+import { saveCopy } from './ui/Offline.js';
 import { renderSummary } from './ui/MatchSummary.js';
 import { predictPlayerHit, StablePrediction } from './game/ShotAssist.js';
 import { ShotMarker } from './scene/ShotMarker.js';
@@ -81,9 +82,10 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.95;
 document.body.appendChild(renderer.domElement);
 
-// Efectos y sonidos de impactos. Effekseer se descarga cuando la página ya está lista.
+// Efectos y sonidos de impactos. Effekseer se descarga cuando la página ya está lista; con todo descargado se guarda
+// la copia para jugar sin conexión.
 const impacts = new Impacts(renderer, camera);
-setTimeout(() => impacts.load(), 800);
+setTimeout(() => impacts.load().then(saveCopy), 800);
 for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, () => impacts.unlock(), { capture: true });
 function renderFrame() {
   renderer.render(scene, camera);

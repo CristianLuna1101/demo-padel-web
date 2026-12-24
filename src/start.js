@@ -1,5 +1,6 @@
 import './ui/Menu.js';
 import { toggleFullscreen, closeIosTip } from './ui/Fullscreen.js';
+import { installApp, openCopy } from './ui/Offline.js';
 
 // Arranque. El menú se ve y responde enseguida; la pista, los jugadores y los gráficos (main.js) se descargan
 // mientras tanto. Lo que se pulse antes de tiempo se hace en cuanto todo está listo. Si algo falla, se explica
@@ -24,7 +25,7 @@ const retryBtn = $('boot-retry');
 const say = (text) => ($('boot-text').textContent = text);
 
 // Estos botones no necesitan el juego: funcionan aunque aún se esté descargando.
-const EARLY = { fullscreen: toggleFullscreen, iosTipClose: closeIosTip };
+const EARLY = { fullscreen: toggleFullscreen, iosTipClose: closeIosTip, install: installApp };
 const UNTIL_READY = { setup: () => showSetup(true), menu: () => showSetup(false) };
 let game = null;
 let pressed = null;
@@ -108,7 +109,10 @@ async function failed(error) {
   timers.forEach(clearTimeout);
   if (!HTMLScriptElement.supports?.('importmap')) return showFailure(TEXT.old);
   if (!document.createElement('canvas').getContext('webgl2')) return showFailure(TEXT.webgl);
-  if (firstFailure() && (await refreshFiles())) return location.reload();
+  if (firstFailure()) {
+    if (await refreshFiles()) return location.reload();
+    if (await openCopy()) return;
+  }
   showFailure(TEXT.failed);
   window.addEventListener('online', retry, { once: true });
 }
